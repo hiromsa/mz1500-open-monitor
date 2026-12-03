@@ -5,8 +5,10 @@ obj/
 # プローブの RAM ダンプ（実行中ソフトウェアの内容を含むため配布しない）
 *.ram.bin
 
-# 純正ROMイメージは絶対にコミットしない
+# 純正ROMイメージ・検証用商用メディアは絶対にコミットしない
 roms/
 roms_mine/
 roms_C/
+romsample/
 FONT.ROM
+!phase4/FONT.ROM

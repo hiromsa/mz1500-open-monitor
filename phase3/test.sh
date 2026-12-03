@@ -1,6 +1,6 @@
 #!/bin/bash
 # Phase 3 regression: BOTH monitor ROMs self-made (IPL = phase 3,
-# EXT = phase 1), FONT.ROM genuine. Runs the phase 1 regression set
+# EXT = phase 3), FONT.ROM genuine. Runs the phase 1 regression set
 # against the headless CLI of the FD-capable main worktree.
 # Screenshots (PPM -> PNG) and text dumps land in shots/.
 set -e
@@ -18,7 +18,7 @@ fi
 TEST_ROMS=/tmp/mz1500-phase3-roms
 mkdir -p "$TEST_ROMS"
 cp "$SRC_ROMS/FONT.ROM" "$TEST_ROMS/"
-cp ../phase1/EXT.ROM "$TEST_ROMS/"
+cp EXT.ROM "$TEST_ROMS/"
 cp IPL.ROM "$TEST_ROMS/"
 
 export TMPDIR=~/tmp-dotnet

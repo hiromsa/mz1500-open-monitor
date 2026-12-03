@@ -1,17 +1,15 @@
-# Phase 3, step 1 (IPL initialisation contract + 5Z001 BASIC retest)
+# Phase 3, steps 1–2 (IPL initialisation contract + 5Z001 BASIC internal contracts)
 
-Status: **contract implemented and verified; regression fully green;
-5Z001 BASIC still does not reach READY — but the failure mode
-changed materially and the divergence point is now localised.**
+Status: **5Z001 BASIC fixed and verified on the self-made pair; full regression green.**
 Phase 2 artefacts were left frozen; this phase copied
 `monitor_ipl.asm` / `build.sh` / `test.sh` / `tests/` into
 `phase3/` and modified only the copy. EXT is still the Phase 1 ROM.
 
 Final ROM: `IPL.ROM` 4096 bytes, sha256
-`c3719e176c4693068d944e28d5ca5725e6099d1015de99f468eb798e20db9b9d`,
-code+data ends at $0DDC (3,549 bytes used, 547 free; the contract
-cost 126 bytes over Phase 2). Entry-table machine check passes;
-no fixed entry moved.
+`2712a57bceb25a44b8ff4aaf155ce3d7f3c8a80c6dd3305414604e23cca25ec1`,
+code+data ends at $0FF8 (4,088 bytes used, 8 free). Entry-table
+machine check (`build.sh`) passes for both the published `$0000-$0164`
+table and the 5Z001 internal entries (`$02AE`, `$02BE`, `$0BB9`, `$0BCE`).
 
 ## What was implemented (in COLD, before the EXT signature check)
 
@@ -141,9 +139,90 @@ same unmet condition, not a separate bug.
 ## Files
 
 - `monitor_ipl.asm` / `IPL.ROM` / `build.sh` / `test.sh` —
-  phase3 copies with the contract; `tests/` — copied harness
-  (entrytest/fdboot rebuilt against the current emulator core;
-  fdboot's ROM path updated to /tmp/mz1500-phase3-roms) plus the
-  recreated `tests/zerotest.mzt`.
-- Evidence: `shots/` (above), `probe/out/p3ipl.log`,
+  phase3 copies with the cold-start contract and 5Z001 internal
+  contracts; `tests/` — copied harness (note: `MZ1500Basic.qdf` used
+  for verification sits under gitignored `romsample/` and is not
+  committed).
+- Evidence (Step 1): `shots/`, `probe/out/p3ipl.log`,
   `probe/out/basicP3.log` (+ .csv/.events.csv/.ram.bin).
+
+## Phase 3, step 2 — 5Z001 BASIC root cause & fix (2026-12-03)
+
+Black-box ROM-access tracing on `MZ1500Basic.qdf` (Set C vs Set A)
+showed why Step 1 moved the hang from `$08D8` to `$0956` / `$0000`:
+the Step 1 8253/8255 contract resolved the mode-0 one-shot wait,
+allowing BASIC to proceed to printing its banner (`$1394: OUT ($E2)`
+-> `CALL $0BB9`). However, 5Z001 BASIC relies on several fixed
+`1Z-009B` internal addresses outside the published `$0003-$0164`
+entry table:
+
+1. **`$02AE`** (ch0 sound start): input `HL` = 16-bit divider;
+   writes `L, H` to `$E004`, sets `HL = $E004`, writes `$01` to
+   `$E008`, returns `A = $01`; preserves `BC, DE`.
+2. **`$02BE`** (ch0 sound stop): writes `$36` to `$E007` and `$00`
+   to `$E008`, returns `A = $00, ZF = 1`; preserves `BC, DE, HL`.
+3. **`$0BB9` (`?ADCN`)**: MZ-ASCII (`A`) -> Display code (`A`),
+   preserves `BC, DE, HL, IX, IY`.
+4. **`$0BCE` (`?DACN`)**: Display code (`A`) -> MZ-ASCII (`A`),
+   preserves `BC, DE, HL, IX, IY`.
+5. **`$0BF2-$0D20` keyboard matrix display-code tables**: BASIC
+   maps `MonitorLow` and reads directly from memory (`PC=$13FD`)
+   across Normal (`$0BF2-$0C21`), Shift (`$0C32-$0C61`), Graph
+   (`$0C72-$0CA1`), and Kana (`$0CF1-$0D20`, offset `$FF`) for
+   matrix columns 1..6.
+
+### Implementation (clean-room, 4,096 bytes)
+
+- All five contracts were black-box measured from `romsample/IPL.ROM`
+  (256-input sweeps on `$0BB9`/`$0BCE`, full matrix key sweeps across
+  Normal/Shift/Graph/Kana, I/O & register observation on `$02AE`/`$02BE`).
+- Added pinned entry stubs/routines at `$02AE`, `$02BE`, `$0BB9`,
+  `$0BCE`, and the 4 keyboard tables at `$0BF2-$0D20`, packing short
+  routines (`DelayT`, `HLFTCH_I`, `LDHLE_I`, `LDDEHL_I`, `CHKACC_I`,
+  `ADCN_I`, `CurBlink`, etc.) into the table gaps (`$0B95-$0CF0`).
+- Compressed `DACN` (`$00-$1A` arithmetic, `$1B-$7F` 101-byte table,
+  `$80-$FF` inverse `CPIR` scan over `ADCN_TBL[$00..$BF]`), shared
+  `ADCN_I` with `PrntCore` (replacing the smaller `A2D` subset), and
+  unified `WDELAY`/`DelayT`, `WrZeros`/`WrOnes`, `FillSpan`, and
+  `CmtWrPre`/`CmtWrEnd` to stay within 4,096 bytes.
+
+### Verification (self-made IPL + phase1 EXT + genuine FONT)
+
+- `$0BB9` and `$0BCE` match genuine `1Z-009B` on **256/256** inputs
+  with `BC, DE, HL, IX, IY` preserved.
+- **5Z001 BASIC (`MZ1500Basic.qdf`)**: `READY` at frame 619;
+  `PRINT 1+1` -> `2`, `10 PRINT "HI"` / `LIST` / `RUN` -> `HI`,
+  `BEEP`, `TEMPO 4`, `MUSIC "CDEF"` -> `READY`; Shift/Graph/Kana key
+  inputs verified (`61 62 63 01 5C 98`).
+- **Regression**: entry table check ✓, no-QD EXT menu ✓, `IPLMOM`
+  fallback ✓, `zerotest.mzt` (`$0000` load) ✓, `mzbasic.qdf`
+  (`PRINT 123`) ✓, `t_keys` (100 preframes, after EXT `PCGCLR`) ✓,
+  `t_util` ✓, CMT `LOAD2`/`VRFY`/`SAVE1`/`SAVE2` (200 B, 1800 frames)
+  ✓, FD boot (`booted at frame 185`) ✓.
+- **第2モニタ（EXT.ROM）UI 刷新（`phase3/monitor_ext.asm`）**
+  - `phase1/` を凍結したまま `phase3/monitor_ext.asm`（`EXT.ROM`, 6,144B）へコピーし、起動画面・ブートメニューの配色・行間・文言を改善。
+  - `$11EF` を `CURATTR` として割り当て、`PutCh` で `$D800` 属性 VRAM を更新、`PrintStr` に `$10,<attr>` インライン色指定・`NewLine` で既定色 `$70`（黒背景）復帰を実装。
+  - 上段シアンヘッダバー（`MZ-1500 OPEN MONITOR / VER 0.3`）、`BOOT MENU - SELECT DEVICE` 見出し、黄バッジ付き 1 行空けメニュー項目（`F`/`Q`/`C`/`M`）、ステータス行（`$32` は `NO BOOT MEDIA`、`$FF` は `CMT BOOT NOT SUPPORTED`）を左上基準で配置。
+
+## Phase 3, step 3 — Commercial game compatibility, CMT Boot & Monitor upgrade (2026-12-03)
+
+Black-box verification across commercial games (`.qdf`, `.mzt`, `.d88`) and CMT/monitor workflows uncovered and resolved several key contracts:
+
+1. **EXT `monitor_ext.asm` bugfixes**:
+   - `FdWaitBusy`: saved/restored `BC` so `FdReadLsec` no longer corrupts cylinder/sector (`B=CYL, C=SEC`) on track > 0 seeks -> `ROPOKO (Program).d88` FD boot passes.
+   - `QB_NORM`: added `OUT ($E0),A` when load address `< $1000` in addition to exec `< $1000`.
+   - `STARTX` 8253 PIT ch2 mode changed from `$B4` (mode 2, `OUT2=High`) to `$B0` (mode 0, `OUT2=Low`), preventing spurious immediate interrupt when software enables `PC2` (`INTMSK=1`) with `EI` -> fixes multi-disk `Dark Storm A->B` swap (`PC=45CB`).
+   - `QDIO cmd03`: fixed `HDPT` block-index tracking (`QdSkipBlk`), enabling multi-file QD disks (`sample.qdf` / `GALAGA`, `MeikyuEnoTobira A->B`).
+   - Pinned internal EXT compatibility entries: `$EA0E` (`QdBootMenu`), `$EF1D` (`QbFromIbufeWrap`), `$EF7A` (`OR A / RET`), `$EFB5` (QD Ready check), `$F2BB` (`LD (ERRCODE),A / JP MENU`), `$F318` (HDPT clear).
+   - Fixed `A2D` punctuation codes (`'<'=$51`, `'>'=$57`, `'\''=$67`, `'+'=$6A`, added `'['=$52` / `']'=$54`).
+2. **IPL `monitor_ipl.asm` compatibility contracts (4,096 bytes)**:
+   - Pinned `$0946` (`PRNT_C`), `$0DA6` (`WAIT_VBLK`), `$0DDC` (`CTRL_D`).
+   - Fixed `$0018` (`RST 18H` -> `JP MSG_E` per black-box measurement in ROM mode).
+   - Moved private cursor coords to `$1171` (`PCURX`), `$1172` (`PCURY`), `$1182` (`CURSAV`), `$1183` (`CURON`) to match `1Z-009B` (`GATE OF LABYRINTH` pixel alignment).
+3. **CMT Boot & Enhanced ROM Monitor (`monitor_ext.asm`)**:
+   - Added `CmtIdleOff` at `STARTX` so menu idle does not advance inserted cassette tapes.
+   - Implemented `CmtBoot` (`C` key / `* C` / startup `C`) using `$0027 LOAD1` + `$002A LOAD2`, supporting `< $1000` / `$0000` staging, `SHIFT+BREAK` abort (`CMT ABORTED`), and checksum error reporting. Verified on `ROPOKO (Program).mzt`, `sample.MZT` stage 1, and `SHIFT+BREAK`.
+   - Added 25-row hardware VRAM scroll (`ScrollUp`) and upgraded monitor commands: `H` (colorized command help), `D [ADDR]` (8x8 Hex+ASCII dump with auto-continue), `M <ADDR>` (interactive byte edit), `C` (CMT boot), `X` (return to boot menu).
+4. **Phase 4 Clean-Room `FONT.ROM` (`phase4/gen_font.py` -> `phase4/FONT.ROM`, 4,096 bytes)**:
+   - Built an original 8x8 CG-I/CG-II font ROM from clean-room display-code mappings (`ADCN_TBL` / `KTBL_KANA`) covering uppercase/lowercase ASCII, digits, punctuation, Katakana, Hiragana, semi-graphics, and `5Z001 BASIC` border glyphs. Verified booting Boot Menu, Monitor, `5Z001 BASIC`, `PAC-MAN`, `MARIO BROS. Special`, and `Dark Storm B` on a 100% self-made 3-ROM set.
+

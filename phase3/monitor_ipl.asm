@@ -11,10 +11,10 @@
 
 ; ---- work area (KB 02 section 6) ----
 IBUFE   EQU $10F0       ; monitor work top (also stack top)
-PCURX   EQU $1170       ; IPL private: cursor X (KB $1170 reserve block)
-PCURY   EQU $1171       ; cursor Y
-CURSAV  EQU $1172       ; attr saved while cursor is shown
-CURON   EQU $1173       ; cursor currently displayed flag
+PCURX   EQU $1171       ; cursor X (0-39, genuine 1Z-009B contract)
+PCURY   EQU $1172       ; cursor Y (0-24)
+CURSAV  EQU $1182       ; attr saved while cursor is shown
+CURON   EQU $1183       ; cursor currently displayed flag
 TIMESEC EQU $1174       ; clock: seconds within half day (2 bytes)
 TIMEAP  EQU $1176       ; clock: 0=AM, 1=PM
 KBFLG   EQU $1177       ; last scan modifiers: bit0 shift, bit1 ctrl, bit2 break
@@ -58,7 +58,7 @@ KEYBUF  EQU $11A4       ; line input buffer (EXT INBUF shared)
     ASSERT $ == $0015
     JP MSG_E            ; $0015 MSG
     ASSERT $ == $0018
-    JP RST3H            ; $0018 RST 18H safety stub (full RST 3: later phase)
+    JP MSG_E            ; $0018 RST 18H (in ROM mode: 1Z-009B prints DE string, no skip)
     ASSERT $ == $001B
     JP GETKY_E          ; $001B GETKY
     ASSERT $ == $001E
@@ -89,6 +89,90 @@ KEYBUF  EQU $11A4       ; line input buffer (EXT INBUF shared)
     JP MLDSP_E          ; $0047 MLDSP
     DS $0058 - $, $FF
     JP INKEY_E          ; $0058 INKEY$
+
+; ---- CMT helpers relocated into $005B-$00E7 gap (141B free) ----
+CmtMotorOn:                 ; preserves BC
+    PUSH BC
+    LD A,($E002)
+    BIT 4,A
+    JR NZ,CM_X1             ; already on
+    LD A,$06                ; BSR reset PC3 (ensure low)
+    LD ($E003),A
+    LD BC,300
+    CALL DelayT
+    LD A,$07                ; BSR set PC3: rising edge toggles remote
+    LD ($E003),A
+CM_X1:
+    POP BC
+    RET
+
+CmtMotorOff:                ; preserves BC
+    PUSH BC
+    LD A,($E002)
+    BIT 4,A
+    JR Z,CM_X2              ; already off
+    LD A,$06
+    LD ($E003),A
+    LD BC,300
+    CALL DelayT
+    LD A,$07                ; rising edge toggles remote off
+    LD ($E003),A
+    LD A,$06                ; leave PC3 low
+    LD ($E003),A
+CM_X2:
+    POP BC
+    RET
+
+CmtAbort:                   ; BREAK during CMT: restore entry stack
+    LD SP,(CMTSP)
+    CALL CmtMotorOff
+    SCF
+    LD A,1                  ; CF=1, A=1 (not checksum-error code 2)
+    RET
+
+BrkQuick:                   ; -> ZF=1 if SHIFT+BREAK; preserves all except AF
+    PUSH BC
+    LD A,8
+    LD ($E000),A
+    LD B,6
+BQ_D1:
+    DJNZ BQ_D1
+    LD A,($E001)
+    AND $01
+    JR NZ,BQ_NO
+    LD A,9
+    LD ($E000),A
+    LD B,6
+BQ_D2:
+    DJNZ BQ_D2
+    LD A,($E001)
+    AND $80
+    POP BC
+    RET
+BQ_NO:
+    OR 1
+    POP BC
+    RET
+
+; ---- SAVE2 + CmtWrEnd relocated into remaining $00C4-$00E7 gap (24B <= 36B) ----
+CmtWrEnd:
+    SCF
+    CALL WrBit
+    CALL CmtMotorOff
+    OR A                    ; CF=0
+    RET
+
+SAVE2_E:                    ; $0024: HL=data, BC=size
+    LD (CMTSP),SP
+    PUSH HL
+    PUSH BC
+    LD A,20
+    CALL CmtWrPre
+    POP BC
+    POP HL
+    CALL WrBlock
+    JR CmtWrEnd
+
     DS $00E8 - $, $FF
     JP LDAHL_E          ; $00E8 LDAHL
     DS $00EE - $, $FF
@@ -197,49 +281,43 @@ COLD:
     LD ($E003),A            ; 8255: A out / B in / C-up in / C-lo out
     LD A,$F8
     LD ($E000),A            ; port A: key-scan strobe idle value
-    LD A,$08
-    LD ($E002),A            ; port C: M-ON=1
-    LD A,$0C
-    LD ($E002),A            ; + INTMSK=1
-    LD A,$0D
-    LD ($E002),A            ; + SOUNDMSK=1 (final port C value $0D)
+    LD HL,$E002
+    LD (HL),$08             ; port C: M-ON=1
+    LD (HL),$0C             ; + INTMSK=1
+    LD (HL),$0D             ; + SOUNDMSK=1 (final port C value $0D)
     LD A,$74
     LD ($E007),A            ; 8253 ch1: mode 2
-    LD A,$54
-    LD ($E005),A            ; count $3D54 = 15700
-    LD A,$3D
-    LD ($E005),A
+    LD HL,$E005
+    LD (HL),$54             ; count $3D54 = 15700
+    LD (HL),$3D
     LD A,$B0
     LD ($E007),A            ; 8253 ch2: mode 0
-    LD A,$C0
-    LD ($E006),A            ; count $A8C0 = 43200
-    LD A,$A8
-    LD ($E006),A
+    INC HL                  ; HL = $E006
+    LD (HL),$C0             ; count $A8C0 = 43200
+    LD (HL),$A8
     LD A,$36
     LD ($E007),A            ; 8253 ch0: mode 3
-    LD A,$F8
-    LD ($E004),A            ; count $03F8 = 1016 (~880 Hz)
-    LD A,$03
-    LD ($E004),A
+    LD HL,$E004
+    LD (HL),$F8             ; count $03F8 = 1016 (~880 Hz)
+    LD (HL),$03
     LD A,$01
     LD ($E008),A            ; GATE0 on: beep 1
     LD BC,$4600
-    CALL WDELAY             ; ~0.13 s
+    CALL DelayT             ; ~0.13 s
     XOR A
     LD ($E008),A            ; GATE0 off (OUT0 held high = silence)
     LD BC,$2400
-    CALL WDELAY             ; gap ~0.07 s
+    CALL DelayT             ; gap ~0.07 s
     LD A,$01
     LD ($E008),A            ; GATE0 on: beep 2
     LD BC,$4600
-    CALL WDELAY             ; ~0.13 s
+    CALL DelayT             ; ~0.13 s
     XOR A
     LD ($E008),A            ; GATE0 off at handover (contract)
     LD A,$36
     LD ($E007),A            ; ch0 cleanup: control $36, count $0000
-    XOR A
-    LD ($E004),A
-    LD ($E004),A
+    LD (HL),0               ; HL = $E004
+    LD (HL),0
     LD A,($E800)            ; EXT.ROM presence signature (first byte $00)
     OR A
     JP Z,$E800              ; hand control to EXT START0
@@ -247,21 +325,6 @@ COLD:
 IRET:
     EI
     RETI
-
-WDELAY:                     ; busy delay, ~26 T per BC count
-    DEC BC
-    LD A,B
-    OR C
-    JR NZ,WDELAY
-    RET
-
-; RST 18H safety stub: skip the inline function byte and return.
-; (Full RST 3 system-call support is a later phase.)
-RST3H:
-    EX (SP),HL
-    INC HL
-    EX (SP),HL
-    RET
 
 ; =====================================================================
 ; Display core. Text VRAM $D000, attribute VRAM $D800, 40x25.
@@ -352,11 +415,88 @@ HC_X:
     POP AF
     RET
 
+ClsScr:                     ; clear screen, cursor home; preserves all
+    PUSH AF
+    PUSH BC
+    PUSH DE
+    PUSH HL
+    CALL HideCur
+    LD HL,$D000
+    LD BC,999
+    XOR A
+    CALL FillSpan
+    LD HL,$D800
+    LD BC,999
+    LD A,$71
+    CALL FillSpan
+    XOR A
+    LD (PCURX),A
+    LD (PCURY),A
+    POP HL
+    POP DE
+    POP BC
+    POP AF
+    RET
+
+FillSpan:                   ; fill BC+1 bytes at HL with A
+    LD (HL),A
+    LD D,H
+    LD E,L
+    INC DE
+    LDIR
+    RET
+
+; ---- SAVE1 relocated into $0285-$02AD gap (38B <= 41B) ----
+SAVE1_E:                    ; $0021: HL=info block, BC=128
+    LD (CMTSP),SP
+    PUSH HL
+    PUSH BC
+    LD A,40
+    CALL CmtWrPre
+    POP BC
+    POP HL
+    PUSH HL
+    PUSH BC
+    CALL WrBlock            ; first copy
+    SCF
+    CALL WrBit
+    LD HL,256
+    CALL WrZeros
+    POP BC
+    POP HL
+    CALL WrBlock            ; second copy
+    JP CmtWrEnd
+
+; ---- 5Z001 BASIC internal sound contracts ($02AE / $02BE) ----
+    DS $02AE - $, $FF
+    ASSERT $ == $02AE
+SND_ON:                     ; $02AE: HL=ch0 divider -> load ch0, gate ON
+    JP SND_ON_I             ; out: HL=$E004, A=1; preserves BC, DE
+
 CurBlink:                   ; call from wait loops; preserves all registers
     LD A,($E002)
     BIT 6,A
     JP NZ,ShowCur
     JP HideCur
+
+    DS $02BE - $, $FF
+    ASSERT $ == $02BE
+SND_OFF:                    ; $02BE: ch0 mode 3, gate OFF
+    LD A,$36                ; out: A=0, ZF=1; preserves BC, DE, HL
+    LD ($E007),A
+    XOR A
+    LD ($E008),A
+    RET
+
+SND_ON_I:
+    LD A,L
+    LD ($E004),A
+    LD A,H
+    LD ($E004),A
+    LD HL,$E004
+    LD A,$01
+    LD ($E008),A
+    RET
 
 Scroll:                     ; scroll text+attr up one line; preserves all
     PUSH AF
@@ -368,48 +508,17 @@ Scroll:                     ; scroll text+attr up one line; preserves all
     LD BC,960
     LDIR
     LD HL,$D3C0
-    LD B,40
+    LD BC,39
     XOR A
-SC_1:
-    LD (HL),A
-    INC HL
-    DJNZ SC_1
+    CALL FillSpan
     LD HL,$D828
     LD DE,$D800
     LD BC,960
     LDIR
     LD HL,$DBC0
-    LD B,40
+    LD BC,39
     LD A,$71
-SC_2:
-    LD (HL),A
-    INC HL
-    DJNZ SC_2
-    POP HL
-    POP DE
-    POP BC
-    POP AF
-    RET
-
-ClsScr:                     ; clear screen, cursor home; preserves all
-    PUSH AF
-    PUSH BC
-    PUSH DE
-    PUSH HL
-    CALL HideCur
-    LD HL,$D000
-    LD DE,$D001
-    LD BC,999
-    LD (HL),0
-    LDIR
-    LD HL,$D800
-    LD DE,$D801
-    LD BC,999
-    LD (HL),$71
-    LDIR
-    XOR A
-    LD (PCURX),A
-    LD (PCURY),A
+    CALL FillSpan
     POP HL
     POP DE
     POP BC
@@ -461,61 +570,6 @@ PD_X:
     POP BC
     RET
 
-; ASCII -> display code (phase 1 table, compact table-driven version).
-; In: A = ASCII. Out: A = display code. Clobbers AF, D, HL.
-; Lowercase maps to uppercase codes (phase 1 simplification, kept).
-A2D:
-    CP ' '
-    JR NZ,A2D_1
-    XOR A
-    RET
-A2D_1:
-    CP 'A'
-    JR C,A2D_2
-    CP 'Z'+1
-    JR C,A2D_UP
-    CP 'a'
-    JR C,A2D_SYM
-    CP 'z'+1
-    JR C,A2D_LOW
-    JR A2D_SYM
-A2D_UP:
-    SUB $40                 ; 'A'-'Z' -> $01-$1A
-    RET
-A2D_LOW:
-    SUB $60                 ; 'a'-'z' -> same as uppercase
-    RET
-A2D_2:
-    CP '0'
-    JR C,A2D_SYM
-    CP '9'+1
-    JR NC,A2D_SYM
-    SUB $10                 ; '0'-'9' -> $20-$29
-    RET
-A2D_SYM:
-    LD D,A
-    LD HL,A2DTBL
-A2D_SL:
-    LD A,(HL)
-    INC HL
-    OR A
-    JR Z,A2D_FB
-    CP D
-    JR Z,A2D_FD
-    INC HL
-    JR A2D_SL
-A2D_FD:
-    LD A,(HL)
-    RET
-A2D_FB:
-    LD A,$2E                ; unsupported char -> '.'
-    RET
-A2DTBL:
-    DEFB '-',$2A, '.',$2E, '/',$2D, ':', $4F, '!', $61, '*', $6B
-    DEFB '+',$1B, '=', $2B, ';', $2C, '(', $68, ')', $69, '<', $41
-    DEFB '>', $47, '$', $64, '%', $65, '#', $63, '"', $62, '&', $66
-    DEFB $27, $2F, 0
-
 ; =====================================================================
 ; Print entries. PRNT core preserves BC, DE, HL; entries add AF care.
 ; =====================================================================
@@ -527,7 +581,7 @@ PrntCore:                   ; A = char; control codes executed
     CALL HideCur
     POP AF
     CP $0D
-    JR Z,PC_NL
+    JR Z,PC_CR
     CP $0A
     JR Z,PC_LF
     CP $0C
@@ -542,39 +596,29 @@ PrntCore:                   ; A = char; control codes executed
     JR Z,PC_TAB
     CP $20
     JR C,PC_X               ; other control codes: ignore
-    CALL A2D
-    CALL PutDisp
+    LD C,A
+    CALL PRNT_C
     JR PC_X
-PC_NL:
-    CALL NL_CORE
+PC_CR:
+    LD A,$CD
+    JR PC_CTRL
+PC_CLS:
+    LD A,$C6
+    JR PC_CTRL
+PC_HOME:
+    LD A,$C5
+    JR PC_CTRL
+PC_BS:
+    LD A,$C4
+PC_CTRL:
+    CALL CTRL_D
     JR PC_X
 PC_LF:
     CALL LF_CORE
     JR PC_X
-PC_CLS:
-    CALL ClsScr
-    JR PC_X
-PC_HOME:
-    XOR A
-    LD (PCURX),A
-    LD (PCURY),A
-    JR PC_X
-PC_BS:
-    LD A,(PCURX)
-    OR A
-    JR Z,PC_X
-    DEC A
-    LD (PCURX),A
-    JR PC_X
 PC_DEL:
-    LD A,(PCURX)
-    OR A
-    JR Z,PC_X
-    DEC A
-    LD (PCURX),A
-    CALL CurAddr
-    LD (HL),0
-    JR PC_X
+    LD A,$C7
+    JR PC_CTRL
 PC_TAB:
     LD A,0
     CALL PutDisp
@@ -750,9 +794,9 @@ SA_REC:
     CP $FF
     JR NZ,SA_NEXT           ; only the first key is recorded
     LD A,C
-    SLA A
-    SLA A
-    SLA A
+    ADD A,A
+    ADD A,A
+    ADD A,A
     ADD A,B
     LD (SCANKEY),A
 SA_NEXT:
@@ -769,8 +813,14 @@ SA_NEXT:
 GETKY_CORE:                 ; -> A = ASCII or 0; preserves all but AF
     PUSH HL
     CALL ScanAll
-    CP $FF
-    JR Z,GK_NO
+    CP 71                   ; col 8 row 7 = BS ($08)
+    JR NZ,GK_NBS
+    LD A,$08
+    POP HL
+    RET
+GK_NBS:
+    CP 64                   ; col 8 (other) / col 9 / $FF -> 0
+    JR NC,GK_NO
     LD HL,KEYTBL1
     LD A,(KBFLG)
     AND $01
@@ -819,8 +869,6 @@ KEYTBL1:
     DEFB '8', '7', '6', '5', '4', '3', '2', '1' ; col 5
     DEFB '.', ',', '9', '0', ' ', '-', '^', $5C ; col 6
     DEFB '/', $5C, $1D, $1C, $1F, $1E, $7F, $12 ; col 7 (cursors/DEL/INS)
-    DEFB 0, 0, 0, 0, 0, 0, 0, $08              ; col 8 (BS)
-    DEFB 0, 0, 0, 0, 0, 0, 0, 0                ; col 9 (F keys/BREAK)
 SHFTBL:
     DEFB $0D, '*', '+', 0, 0, 0, 0, 0
     DEFB 0, 0, 0, '}', '{', '`', 'z', 'y'
@@ -830,8 +878,6 @@ SHFTBL:
     DEFB '(', '&', $27, '%', '$', '#', '"', '!'
     DEFB '>', '<', ')', 0, ' ', '=', '~', '|'
     DEFB '?', '_', $1D, $1C, $1F, $1E, $7F, $12
-    DEFB 0, 0, 0, 0, 0, 0, 0, $08
-    DEFB 0, 0, 0, 0, 0, 0, 0, 0
 
 INKEY_E:                    ; $0058: A = mode (0 / 1 / $FF)
     PUSH BC                 ; preserves all but AF
@@ -1398,8 +1444,8 @@ QTBL:                       ; quarter-note toggles (32 Hz) by tempo 1-7
     DEFB 48, 40, 34, 28, 24, 20, 16
 
 ; =====================================================================
-; CMT (cassette). Signal spec taken from the author's own emulator
-; DataRecorder implementation (the "other side"):
+; CMT (cassette): read/write routines (motor/abort helpers at $005B)
+; =====================================================================
 ;   '1' bit = high 1790T + low 2163T; '0' bit = high 820T + low 1119T
 ;   byte = start bit '1' + 8 data bits, MSB first
 ;   block = data + 2 checksum bytes (count of '1' data bits, BE)
@@ -1408,79 +1454,83 @@ QTBL:                       ; quarter-note toggles (32 Hz) by tempo 1-7
 ;   SAVE2 stream: low 1s, 10000x'0', 20x'1', 20x'0', '1', block, '1'
 ;   motor: port C bit3 L->H edge toggles remote; state at bit 4;
 ;   EAR (read data) at bit 5; WDATA (write data) at bit 1.
-; Read threshold: '1' high = ~39 poll counts, '0' high = ~18 counts
-; (poll loop ~46T); threshold 26 counts (~1200T).
+;   Read threshold: '1' high = ~39 poll counts, '0' high = ~18 counts
+;   (poll loop ~46T); threshold 26 counts (~1200T).
 ; =====================================================================
-DelayT:                     ; BC iterations, ~26 T-states each
-    DEC BC
-    LD A,B
-    OR C
-    JR NZ,DelayT
-    RET
 
-CmtMotorOn:                 ; preserves BC
-    PUSH BC
-    LD A,($E002)
-    BIT 4,A
-    JR NZ,CM_X1             ; already on
-    LD A,$06                ; BSR reset PC3 (ensure low)
-    LD ($E003),A
-    LD BC,300
-    CALL DelayT
-    LD A,$07                ; BSR set PC3: rising edge toggles remote
-    LD ($E003),A
-CM_X1:
-    POP BC
-    RET
-
-CmtMotorOff:                ; preserves BC
-    PUSH BC
-    LD A,($E002)
-    BIT 4,A
-    JR Z,CM_X2              ; already off
-    LD A,$06
-    LD ($E003),A
-    LD BC,300
-    CALL DelayT
-    LD A,$07                ; rising edge toggles remote off
-    LD ($E003),A
-    LD A,$06                ; leave PC3 low
-    LD ($E003),A
-CM_X2:
-    POP BC
-    RET
-
-CmtAbort:                   ; BREAK during CMT: restore entry stack
-    LD SP,(CMTSP)
-    CALL CmtMotorOff
-    SCF
-    LD A,1                  ; CF=1, A=1 (not the checksum-error code 2)
-    RET
+; ---- $08E8-$0945 gap: Fallback mini-monitor IPLMOM (90B <= 94B) ----
+IPLMOM:
+    CALL ClsScr
+    LD DE,IPLBAN
+    CALL MSG_E
+    CALL CR1_E
+    LD DE,IPLBAN2
+    CALL MSG_E
+    CALL CR1_E
+    LD DE,IPLBAN3
+    CALL MSG_E
+    CALL CR1_E
+IM_L:
+    LD DE,IPLPMT
+    CALL MSG_E
+    LD DE,KEYBUF
+    CALL GETL_E
+    JR C,IM_L
+    LD HL,KEYBUF
+    CALL HLFTCH_I
+    CP 'J'
+    JR NZ,IM_L
+    EX DE,HL                ; DE = text pointer
+    LD HL,0                 ; HL = jump address value
+    LD B,4
+IM_H:
+    LD A,(DE)
+    INC DE
+    SUB '0'
+    JR C,IM_L
+    CP 10
+    JR C,IM_D
+    SUB 7                   ; 'A'-'F' -> 10-15
+    CP 16
+    JR NC,IM_L
+IM_D:
+    ADD HL,HL
+    ADD HL,HL
+    ADD HL,HL
+    ADD HL,HL
+    ADD A,L
+    LD L,A
+    JR NC,IM_N
+    INC H
+IM_N:
+    DJNZ IM_H
+    JP (HL)
 
 ; ---- read side ----
-BrkQuick:                   ; -> ZF=1 if SHIFT+BREAK; preserves all
-    PUSH BC                 ; but AF. Reads only the two modifier
-    LD A,8                  ; columns (a full ScanAll takes ~5000 T,
-    LD ($E000),A            ; far too slow for the CMT wait loop).
-    LD B,6
-BQ_D1:
-    DJNZ BQ_D1
-    LD A,($E001)
-    AND $01
-    JR NZ,BQ_NO             ; SHIFT not pressed
-    LD A,9
-    LD ($E000),A
-    LD B,6
-BQ_D2:
-    DJNZ BQ_D2
-    LD A,($E001)
-    AND $80                 ; ZF=1 iff BREAK pressed (active low)
-    POP BC
+    DS $0946 - $, $FF
+    ASSERT $ == $0946
+PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; preserves B,DE,HL; out C=disp
+    PUSH DE
+    PUSH HL
+    CALL HideCur
+    LD A,C
+    CALL ADCN_I
+    LD C,A                  ; C = display code (contract)
+    CP $C0
+    JR C,PRC_OUT
+    CP $D0
+    JR C,PRC_CTRL
+    CP $F0
+    JR NC,PRC_X             ; $F0..$FF (CR/BREAK/KANA flags etc.)
+PRC_OUT:
+    CALL PutDisp
+PRC_X:
+    POP HL
+    POP DE
     RET
-BQ_NO:
-    OR 1                    ; ZF=0
-    POP BC
-    RET
+PRC_CTRL:
+    CALL CTRL_D
+    JR PRC_X
 
 RdBit:                      ; -> CF = bit; preserves BC, DE, HL
     PUSH BC
@@ -1801,33 +1851,26 @@ WBK_C:
     RET
 
 WrZeros:                    ; HL = count of '0' bits (BREAK aborts)
+    LD E,0
+    JR WrBits
+WrOnes:                     ; HL = count of '1' bits (BREAK aborts)
+    LD E,1
+WrBits:
     LD A,H
     OR L
     RET Z
-    OR A
+    LD A,E
+    RRA
     CALL WrBit
     DEC HL
     LD A,L                  ; BREAK check every 16 bits (a full key
     AND $0F                 ; scan per bit would stretch the stream)
-    JR NZ,WrZeros
+    JR NZ,WrBits
     CALL BRKEY_E
     JP Z,CmtAbort
-    JR WrZeros
+    JR WrBits
 
-WrOnes:                     ; HL = count of '1' bits (BREAK aborts)
-    LD A,H
-    OR L
-    RET Z
-    SCF
-    CALL WrBit
-    DEC HL
-    LD A,L
-    AND $0F
-    JR NZ,WrOnes
-    CALL BRKEY_E
-    JP Z,CmtAbort
-    JR WrOnes
-
+; ---- $0B87-$0BB8 gap: IdleLow + CmtWrPre (39B <= 50B) ----
 IdleLow:                    ; ~1 s with WDATA low (leader silence)
     PUSH BC
     LD B,22
@@ -1840,69 +1883,45 @@ IL_L:
     POP BC
     RET
 
-SAVE1_E:                    ; $0021: HL=info block, BC=128
-    LD (CMTSP),SP
-    PUSH HL
-    PUSH BC
+CmtWrPre:                   ; A = sync pulse count (40 or 20)
+    PUSH AF
     CALL CmtMotorOn
     CALL IdleLow
     LD HL,10000
     CALL WrZeros
-    LD HL,40
-    CALL WrOnes
-    LD HL,40
-    CALL WrZeros
-    SCF
-    CALL WrBit
-    POP BC
-    POP HL
+    POP AF
+    LD L,A
+    LD H,0
     PUSH HL
-    PUSH BC
-    CALL WrBlock            ; first copy
-    SCF
-    CALL WrBit
-    LD HL,256
-    CALL WrZeros
-    POP BC
+    CALL WrOnes
     POP HL
-    CALL WrBlock            ; second copy
+    CALL WrZeros
     SCF
-    CALL WrBit
-    CALL CmtMotorOff
-    OR A                    ; CF=0
+    JP WrBit
+
+; ---- 5Z001 BASIC internal character conversion contracts ($0BB9 / $0BCE) ----
+    DS $0BB9 - $, $FF
+    ASSERT $ == $0BB9
+ADCN:                       ; $0BB9: MZ-ASCII (A) -> Display code (A)
+    JP ADCN_I               ; preserves BC, DE, HL
+
+HLFTCH_I:                   ; $015E target: skip spaces, fetch char
+HF_L:
+    LD A,(HL)
+    CP ' '
+    JR NZ,HF_1
+    INC HL
+    JR HF_L
+HF_1:
+    INC HL                  ; HL advances past the fetched char
     RET
 
-SAVE2_E:                    ; $0024: HL=data, BC=size
-    LD (CMTSP),SP
-    PUSH HL
-    PUSH BC
-    CALL CmtMotorOn
-    CALL IdleLow
-    LD HL,10000
-    CALL WrZeros
-    LD HL,20
-    CALL WrOnes
-    LD HL,20
-    CALL WrZeros
-    SCF
-    CALL WrBit
-    POP BC
-    POP HL
-    CALL WrBlock
-    SCF
-    CALL WrBit
-    CALL CmtMotorOff
-    OR A
-    RET
+    DS $0BCE - $, $FF
+    ASSERT $ == $0BCE
+DACN:                       ; $0BCE: Display code (A) -> MZ-ASCII (A)
+    JP DACN_I               ; preserves BC, DE, HL
 
-; =====================================================================
-; Bank-aware byte access. The I/O area and VRAM are only visible
-; while the high bank is mapped (MonitorHigh). For addresses
-; >= $D000 the high area is switched to RAM ($E1), accessed, then
-; switched back to the normal VRAM/I/O mapping ($E3). Intended for
-; RAM-resident callers (e.g. BASIC); the bank state is not readable,
-; so the restore target is fixed to $E3 (documented design decision).
-; =====================================================================
+; Bank-aware byte access ($00E8 / $00EE), packed before $0BF2.
 LDAHL_E:                    ; $00E8: A <- (HL); preserves all but AF
     LD A,H
     CP $D0
@@ -1929,23 +1948,81 @@ LH_LO:
     LD (HL),A
     RET
 
-; =====================================================================
-; CHKACC ($011B): A is compared against an inline table after CALL:
-;   CALL CHKACC / DEFB n, v1..vn / (execution continues here)
-; ZF=1 on match. All registers preserved except flags. The return
-; address is advanced past the table either way. The final flags are
-; produced by popping a crafted F byte (only ZF is contractual).
-; =====================================================================
-CHKACC_I:
+; ---- 5Z001 BASIC keyboard matrix display-code tables ($0BF2-$0D20) ----
+; Black-box measured across Normal / Shift / Graph / Kana modes.
+    DS $0BF2 - $, $FF
+    ASSERT $ == $0BF2
+KTBL_NORM:                  ; $0BF2-$0C21: col 1..6 (row 7 down to row 0)
+    DEFB $19,$1A,$55,$68,$69,$00,$00,$00 ; col 1: Y Z @ [ ] - - -
+    DEFB $11,$12,$13,$14,$15,$16,$17,$18 ; col 2: Q R S T U V W X
+    DEFB $09,$0A,$0B,$0C,$0D,$0E,$0F,$10 ; col 3: I J K L M N O P
+    DEFB $01,$02,$03,$04,$05,$06,$07,$08 ; col 4: A B C D E F G H
+    DEFB $21,$22,$23,$24,$25,$26,$27,$28 ; col 5: 1 2 3 4 5 6 7 8
+    DEFB $6B,$6A,$2A,$00,$20,$29,$2F,$2E ; col 6: * + - SP 0 9 , .
+
+    ASSERT $ == $0C22
+LDDEHL_I:                   ; $0143 target: DE <- (HL)16, HL <- (DE)16
+    LD E,(HL)
+    INC HL
+    LD D,(HL)
+    LD A,(DE)
+    LD L,A
+    INC DE
+    LD A,(DE)
+    LD H,A
+    DEC DE
+    RET
+DelayT:                     ; BC iterations, ~26 T-states each (6B exact fit)
+    DEC BC
+    LD A,B
+    OR C
+    JR NZ,DelayT
+    RET
+
+    ASSERT $ == $0C32
+KTBL_SHFT:                  ; $0C32-$0C61: shifted col 1..6
+    DEFB $19,$1A,$55,$50,$80,$00,$00,$00
+    DEFB $11,$12,$13,$14,$15,$16,$17,$18
+    DEFB $09,$0A,$0B,$0C,$0D,$0E,$0F,$10
+    DEFB $01,$02,$03,$04,$05,$06,$07,$08
+    DEFB $61,$62,$63,$64,$65,$66,$67,$52
+    DEFB $59,$DE,$DD,$00,$60,$54,$51,$57
+
+    ASSERT $ == $0C62
+ADCN_I:
+    PUSH HL
+    LD HL,ADCN_TBL
+TBL_LK:
+    ADD A,L
+    LD L,A
+    JR NC,TBL_RD
+    INC H
+TBL_RD:
+    LD A,(HL)
+    POP HL
+    RET
+
+    DS $0C72 - $, $FF
+    ASSERT $ == $0C72
+KTBL_GRPH:                  ; $0C72-$0CA1: GRAPH mode col 1..6
+    DEFB $3D,$5A,$6D,$36,$4A,$00,$00,$00
+    DEFB $72,$33,$5D,$71,$70,$46,$73,$53
+    DEFB $3C,$1E,$5E,$78,$56,$43,$77,$76
+    DEFB $5C,$41,$44,$1C,$32,$1D,$1F,$5F
+    DEFB $D0,$D1,$D2,$D3,$D4,$D5,$D6,$D7
+    DEFB $DC,$DB,$DA,$00,$D9,$D8,$42,$4D
+
+    ASSERT $ == $0CA2
+CHKACC_I:                   ; $011B target
     LD (CHKTMP),A
-    EX (SP),HL              ; HL = return addr; (SP) = caller HL
+    EX (SP),HL
     PUSH BC
     PUSH DE
-    PUSH HL                 ; save return addr copy
+    PUSH HL
     XOR A
-    LD (FRES),A             ; default: no match (F = $00)
-    LD C,(HL)               ; count
-    INC HL                  ; HL -> values
+    LD (FRES),A
+    LD C,(HL)
+    INC HL
     LD B,C
 CK_L:
     LD A,B
@@ -1958,39 +2035,54 @@ CK_L:
     DEC B
     JR CK_L
 CK_M:
-    LD A,$40                ; ZF bit set
+    LD A,$40
     LD (FRES),A
 CK_FIN:
-    POP HL                  ; return addr (points at count)
-    INC HL                  ; past count
+    POP HL
+    INC HL
     LD A,C
     ADD A,L
     LD L,A
     JR NC,CK_R
-    INC H                   ; HL = address after the table
+    INC H
 CK_R:
     POP DE
     POP BC
-    EX (SP),HL              ; (SP) = new return addr; HL restored
+    EX (SP),HL
     PUSH HL
     LD A,(CHKTMP)
     PUSH AF
     LD HL,0
     ADD HL,SP
     LD A,(FRES)
-    LD (HL),A               ; craft the F byte of the pushed AF
-    POP AF                  ; A restored, F = crafted
+    LD (HL),A
+    POP AF
     POP HL
     RET
+
+LDHLE_I:                    ; $014A target: HL <- (DE)16, DE preserved
+    LD A,(DE)
+    LD L,A
+    INC DE
+    LD A,(DE)
+    LD H,A
+    DEC DE
+    RET
+
+    DS $0CF1 - $, $FF
+    ASSERT $ == $0CF1
+KTBL_KANA:                  ; $0CF1-$0D20: KANA mode col 1..6 (offset $FF)
+    DEFB $86,$91,$A0,$B4,$B8,$00,$00,$00
+    DEFB $94,$9C,$84,$82,$96,$97,$87,$81
+    DEFB $A2,$8E,$B0,$AD,$8C,$8F,$AB,$AA
+    DEFB $98,$93,$9A,$92,$88,$90,$83,$8A
+    DEFB $A3,$85,$A4,$A5,$A6,$95,$89,$A1
+    DEFB $A9,$A8,$A7,$00,$8B,$AF,$AE,$AC
 
 ; =====================================================================
 ; TEST1 ($0164): HL = string pointer; keyword inline after CALL,
 ; terminated by a byte with bit 7 set (that byte's low 7 bits are
-; the last keyword character). Leading spaces in the string are
-; skipped. Match: ZF=1, HL advanced past the matched text.
-; No match: ZF=0, HL restored to its entry value. The return
-; address skips the keyword either way. (Convention documented in
-; PROGRESS.md; KB does not specify the terminator.)
+; the last keyword character).
 ; =====================================================================
 TEST1_I:
     LD (T1PTR),HL
@@ -2053,99 +2145,208 @@ T1_END:
     POP HL
     RET
 
-HLFTCH_I:                   ; $015E target: skip spaces, fetch char
-HF_L:
-    LD A,(HL)
-    CP ' '
-    JR NZ,HF_1
-    INC HL
-    JR HF_L
-HF_1:
-    INC HL                  ; HL advances past the fetched char
-    RET
-
-LDDEHL_I:                   ; $0143 target: DE <- (HL)16, HL <- (DE)16
-    LD E,(HL)
-    INC HL
-    LD D,(HL)
-    LD A,(DE)
-    LD L,A
-    INC DE
-    LD A,(DE)
-    LD H,A
-    DEC DE
-    RET
-
-LDHLE_I:                    ; $014A target: HL <- (DE)16, DE preserved
-    LD A,(DE)
-    LD L,A
-    INC DE
-    LD A,(DE)
-    LD H,A
-    DEC DE
-    RET
-
-; =====================================================================
-; Fallback mini-monitor, used only when no EXT.ROM is present
-; (cannot happen in the emulator, where EXT is always loaded;
-; kept for real-hardware completeness). Commands: J xxxx = jump.
-; =====================================================================
-IPLMOM:
-    CALL ClsScr
-    LD DE,IPLBAN
-    CALL MSG_E
-    CALL CR1_E
-    LD DE,IPLBAN2
-    CALL MSG_E
-    CALL CR1_E
-    LD DE,IPLBAN3
-    CALL MSG_E
-    CALL CR1_E
-IM_L:
-    LD DE,IPLPMT
-    CALL MSG_E
-    LD DE,KEYBUF
-    CALL GETL_E
-    JR C,IM_L
-    LD HL,KEYBUF
-    CALL HLFTCH_I
-    CP 'J'
-    JR NZ,IM_L
-    EX DE,HL                ; DE = text pointer
-    LD HL,0                 ; HL = jump address value
-    LD B,4
-IM_H:
-    LD A,(DE)
-    INC DE
-    SUB '0'
-    JR C,IM_L
-    CP 10
-    JR C,IM_D
-    SUB 7                   ; 'A'-'F' -> 10-15
-    CP 16
-    JR NC,IM_L
-IM_D:
-    PUSH AF
-    ADD HL,HL
-    ADD HL,HL
-    ADD HL,HL
-    ADD HL,HL
-    POP AF
-    ADD A,L
-    LD L,A
-    JR NC,IM_N
-    INC H
-IM_N:
-    DJNZ IM_H
-    JP (HL)
 IPLBAN:
-    DEFB "** MZ-1500 IPL MONITOR **", $0D
+    DEFB "** MZ-1500 IPL **", $0D
 IPLBAN2:
-    DEFB "NO EXT ROM - MINIMAL MODE", $0D
+    DEFB "NO EXT ROM", $0D
 IPLBAN3:
-    DEFB "J XXXX : JUMP", $0D
+    DEFB "J XXXX", $0D
 IPLPMT:
     DEFB "> ", $00
+
+; =====================================================================
+; Pinned internal contracts used by games:
+;   $0DA6 : WAIT_VBLK (V-BLANK falling-edge wait; preserves A,BC,DE,HL)
+;   $0DDC : CTRL_D    (display control codes $C0..$CF; preserves A,BC,DE,HL)
+; =====================================================================
+    DS $0DA6 - $, $FF
+    ASSERT $ == $0DA6
+WAIT_VBLK:                  ; $0DA6: wait V-BLANK falling edge ($E002 bit7)
+    PUSH BC
+    LD B,A
+WV_1:
+    LD A,($E002)
+    ADD A,A                 ; bit7 -> CF (0=VBLANK, 1=display)
+    JR NC,WV_1
+WV_2:
+    LD A,($E002)
+    ADD A,A
+    JR C,WV_2
+    LD A,B
+    POP BC
+    RET
+
+CD_BS_CORE:                 ; packed in $0DB7-$0DDB gap (<= 37B)
+    LD A,(PCURX)
+    OR A
+    RET Z
+    DEC A
+    LD (PCURX),A
+    LD C,A
+    CALL CurAddr
+    LD D,H
+    LD E,L
+    INC HL
+    LD A,39
+    SUB C
+    JR Z,CD_BS0
+    LD C,A
+    LD B,0
+    LDIR
+CD_BS0:
+    XOR A
+    LD (DE),A
+    RET
+
+    DS $0DDC - $, $FF
+    ASSERT $ == $0DDC
+CTRL_D:                     ; $0DDC: A = control display code $C0..$CF
+    PUSH BC
+    PUSH DE
+    PUSH HL
+    PUSH AF
+    CP $C0
+    JR Z,CD_SCR             ; $C0: scroll up
+    CP $C1
+    JR Z,CD_DN              ; $C1: cursor down
+    CP $C2
+    JR Z,CD_UP              ; $C2: cursor up
+    CP $C3
+    JR Z,CD_RT              ; $C3: cursor right
+    CP $C4
+    JR Z,CD_LT              ; $C4: cursor left
+    CP $C5
+    JR Z,CD_HM              ; $C5: home (0,0)
+    CP $C6
+    JR Z,CD_CL              ; $C6: clear screen + (0,0)
+    CP $C7
+    JR Z,CD_BS              ; $C7: backspace / shift left
+    CP $CD
+    JR Z,CD_CR              ; $CD: newline
+CD_X:
+    POP AF
+    POP HL
+    POP DE
+    POP BC
+    RET
+CD_SCR:
+    CALL Scroll
+    JR CD_X
+CD_RT:
+    LD HL,PCURX
+    INC (HL)
+    LD A,(HL)
+    CP 40
+    JR C,CD_X
+    LD (HL),0
+CD_DN:
+    CALL LF_CORE
+    JR CD_X
+CD_UP:
+    LD HL,PCURY
+    LD A,(HL)
+    OR A
+    JR Z,CD_X
+    DEC (HL)
+    JR CD_X
+CD_LT:
+    LD HL,PCURX
+    LD A,(HL)
+    OR A
+    JR Z,CD_LTW
+    DEC (HL)
+    JR CD_X
+CD_LTW:
+    LD A,(PCURY)
+    OR A
+    JR Z,CD_X
+    DEC A
+    LD (PCURY),A
+    LD (HL),39
+    JR CD_X
+CD_HM:
+    XOR A
+    LD (PCURX),A
+    LD (PCURY),A
+    JR CD_X
+CD_CL:
+    CALL ClsScr
+    JR CD_X
+CD_BS:
+    CALL CD_BS_CORE
+    JR CD_X
+CD_CR:
+    CALL NL_CORE
+    JR CD_X
+
+; =====================================================================
+; MZ-ASCII <-> Display code tables (?ADCN $0BB9 / ?DACN $0BCE)
+; Black-box measured from genuine 1Z-009B across all 256 inputs.
+; Both preserve BC, DE, HL, IX, IY.
+; DACN compresses $00-$1A (arithmetic) and $80-$FF (inverse lookup in
+; ADCN_TBL[$00..$BF] via CPIR), keeping only $1B-$7F in DACN_1B.
+; =====================================================================
+DACN_I:
+    CP $80
+    JR NC,DC_HI
+    OR A
+    JR NZ,DC_NZ
+    LD A,' '                ; $00 -> $20
+    RET
+DC_NZ:
+    CP $1B
+    JR NC,DC_1B
+    ADD A,$40               ; $01-$1A -> 'A'-'Z'
+    RET
+DC_1B:
+    SUB $1B
+    PUSH HL
+    LD HL,DACN_1B
+    JP TBL_LK
+DC_HI:
+    PUSH BC
+    PUSH HL
+    LD HL,ADCN_TBL
+    LD BC,192               ; scan $00..$BF (only range producing >= $80)
+    CPIR
+    JR NZ,DC_NF
+    LD A,$BF
+    SUB C                   ; matched index ($00..$BF)
+    POP HL
+    POP BC
+    RET
+DC_NF:
+    LD A,$F0
+    POP HL
+    POP BC
+    RET
+
+ADCN_TBL:
+    DEFB $F0,$F0,$F0,$F3,$F0,$F5,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0 ; 00
+    DEFB $F0,$C1,$C2,$C3,$C4,$C5,$C6,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0 ; 10
+    DEFB $00,$61,$62,$63,$64,$65,$66,$67,$68,$69,$6B,$6A,$2F,$2A,$2E,$2D ; 20
+    DEFB $20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$4F,$2C,$51,$2B,$57,$49 ; 30
+    DEFB $55,$01,$02,$03,$04,$05,$06,$07,$08,$09,$0A,$0B,$0C,$0D,$0E,$0F ; 40
+    DEFB $10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$1A,$52,$59,$54,$50,$45 ; 50
+    DEFB $C7,$C8,$C9,$CA,$CB,$CC,$CD,$CE,$CF,$DF,$E7,$E8,$E9,$EA,$EC,$ED ; 60
+    DEFB $D0,$D1,$D2,$D3,$D4,$D5,$D6,$D7,$D8,$D9,$DA,$DB,$DC,$DD,$DE,$C0 ; 70
+    DEFB $80,$BD,$9D,$B1,$B5,$B9,$B4,$9E,$B2,$B6,$BA,$BE,$9F,$B3,$B7,$BB ; 80
+    DEFB $BF,$A3,$85,$A4,$A5,$A6,$94,$87,$88,$9C,$82,$98,$84,$92,$90,$83 ; 90
+    DEFB $91,$81,$9A,$97,$93,$95,$89,$A1,$AF,$8B,$86,$96,$A2,$AB,$AA,$8A ; A0
+    DEFB $8E,$B0,$AD,$8D,$A7,$A8,$A9,$8F,$8C,$AE,$AC,$9B,$A0,$99,$BC,$B8 ; B0
+    DEFB $40,$3B,$3A,$70,$3C,$71,$5A,$3D,$43,$56,$3F,$1E,$4A,$1C,$5D,$3E ; C0
+    DEFB $5C,$1F,$5F,$5E,$37,$7B,$7F,$36,$7A,$7E,$33,$4B,$4C,$1D,$6C,$5B ; D0
+    DEFB $78,$41,$35,$34,$74,$30,$38,$75,$39,$4D,$6F,$6E,$32,$77,$76,$72 ; E0
+    DEFB $73,$47,$7C,$53,$31,$4E,$6D,$48,$46,$7D,$44,$1B,$58,$79,$42,$60 ; F0
+
+DACN_1B:                    ; Display codes $1B..$7F -> MZ-ASCII
+    DEFB $FB,$CD,$DD,$CB,$D1                                             ; 1B-1F
+    DEFB $30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$2D,$3D,$3B,$2F,$2E,$2C ; 20-2F
+    DEFB $E5,$F4,$EC,$DA,$E3,$E2,$D7,$D4,$E6,$E8,$C2,$C1,$C4,$C7,$CF,$CA ; 30-3F
+    DEFB $C0,$E1,$FE,$C8,$FA,$5F,$F8,$F1,$F7,$3F,$CC,$DB,$DC,$E9,$F5,$3A ; 40-4F
+    DEFB $5E,$3C,$5B,$F3,$5D,$40,$C9,$3E,$FC,$5C,$C6,$DF,$D0,$CE,$D3,$D2 ; 50-5F
+    DEFB $FF,$21,$22,$23,$24,$25,$26,$27,$28,$29,$2B,$2A,$DE,$F6,$EB,$EA ; 60-6F
+    DEFB $C3,$C5,$EF,$F0,$E4,$E7,$EE,$ED,$E0,$FD,$D8,$D5,$F2,$F9,$D9,$D6 ; 70-7F
 
     DS $1000 - $, $FF       ; pad to exactly 4096 bytes
     ASSERT $ == $1000
