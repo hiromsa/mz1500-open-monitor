@@ -1,0 +1,32 @@
+Quick disk image inserted: /home/hatch/workspace/user/files/MZ1500Basic.qdf
+Running 1000 frames (16.69 s)...
+Executed T states: 59736003, PC: FC36h
+Sound: 96000 samples buffered, 705031 dropped
++----------------------------------------+
+|.. MZ.1500 OPEN MONITOR ..              |
+|PHASE 1 QD.FD BOOTER  VER 0.1           |
+|LOADING: BASIC MZ.5Z001                 |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/basic5z_p3.ppm

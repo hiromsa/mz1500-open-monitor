@@ -1,0 +1,125 @@
+label=tsA_100 roms=/home/hatch/workspace/mz1500/monitor-rom/phase3/probe/out/roms_mine frames=100 qd=/home/hatch/workspace/user/files/MZ1500Basic.qdf watchFrames=0
+menuFrame=-1 (first frame whose VRAM contains FLOPPY, i.e. the F/Q/C/M menu)
+final PC=E953 T=5973609
+
+== state transitions (frame, full state) ==
+frame 4: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 6: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 8: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 10: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 13: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 15: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 17: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 19: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 21: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 24: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 26: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 28: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 30: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 32: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 35: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 37: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 39: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 41: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 43: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 46: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 48: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 50: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 52: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 54: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[00 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 55: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 57: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 59: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 61: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 63: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 65: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 68: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 70: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 72: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 74: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 76: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 78: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 81: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 83: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 85: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 87: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 89: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 92: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 94: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 96: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=10 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+frame 98: 0:ctrl=36,mode=3,reg=0000,st=True,gt=True | 1:ctrl=74,mode=2,reg=0000,st=True,gt=True | 2:ctrl=B4,mode=2,reg=0000,st=True,gt=True | ppiWr=[09 00 01] mask=[00 FF F0] | pio[A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00]
+
+== PortCWritten events (3) ==
+  T=185 value=$01
+  T=205 value=$01
+  T=225 value=$01
+
+== Pit OutputChanged events (45) ==
+  T=131312 ch0 -> 0
+  T=262384 ch0 -> 1
+  T=393456 ch0 -> 0
+  T=524528 ch0 -> 1
+  T=655600 ch0 -> 0
+  T=786672 ch0 -> 1
+  T=917744 ch0 -> 0
+  T=1048816 ch0 -> 1
+  T=1179888 ch0 -> 0
+  T=1310960 ch0 -> 1
+  T=1442032 ch0 -> 0
+  T=1573104 ch0 -> 1
+  T=1704176 ch0 -> 0
+  T=1835248 ch0 -> 1
+  T=1966320 ch0 -> 0
+  T=2097392 ch0 -> 1
+  T=2228464 ch0 -> 0
+  T=2359536 ch0 -> 1
+  T=2490608 ch0 -> 0
+  T=2621680 ch0 -> 1
+  T=2752752 ch0 -> 0
+  T=2883824 ch0 -> 1
+  T=3014896 ch0 -> 0
+  T=3145968 ch0 -> 1
+  T=3277040 ch0 -> 0
+  T=3408112 ch0 -> 1
+  T=3539184 ch0 -> 0
+  T=3670256 ch0 -> 1
+  T=3801328 ch0 -> 0
+  T=3932400 ch0 -> 1
+  T=4063472 ch0 -> 0
+  T=4194544 ch0 -> 1
+  T=4325616 ch0 -> 0
+  T=4456688 ch0 -> 1
+  T=4587760 ch0 -> 0
+  T=4718832 ch0 -> 1
+  T=4849904 ch0 -> 0
+  T=4980976 ch0 -> 1
+  T=5112048 ch0 -> 0
+  T=5243120 ch0 -> 1
+  T=5374192 ch0 -> 0
+  T=5505264 ch0 -> 1
+  T=5636336 ch0 -> 0
+  T=5767408 ch0 -> 1
+  T=5898480 ch0 -> 0
+  counts per channel: ch0=45
+
+full Pit event list written to out/tsA_100.events.csv
+
+== MMIO accesses while PC in $08D0-$08E0 (first 0 shown, totals by address) ==
+  totals: 
+== final PIO state ==
+  A:mode=C0,dir=33,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00 | B:mode=C0,dir=00,mask=FF,vec=00,ictl=00,ien=False,ireq=False,out=00,in=00
+== final PIT ==
+  0:ctrl=36,mode=3,reg=0000,cnt=36A2,st=True,gt=True,out=False | 1:ctrl=74,mode=2,reg=0000,cnt=99AB,st=True,gt=True,out=True | 2:ctrl=B4,mode=2,reg=0000,cnt=10000,st=True,gt=True,out=True
+== final PPI ==
+  wr=[09 00 01] rd=[00 FF C0] mask=[00 FF F0] pcRead=C1 e008=7E
+== VRAM text at end ==
+|** MZ-1500 OPEN MONITOR **              |
+|PHASE 1 QD/FD BOOTER  VER 0.1           |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |

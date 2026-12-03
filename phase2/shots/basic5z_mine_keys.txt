@@ -1,0 +1,32 @@
+Quick disk image inserted: /home/hatch/workspace/user/files/MZ1500Basic.qdf
+Running 1500 frames (25.03 s)...
+Executed T states: 89604003, PC: 0AC1h
+Sound: 96000 samples buffered, 1105547 dropped
++----------------------------------------+
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/basic5z_mine_keys.ppm

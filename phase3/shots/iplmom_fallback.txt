@@ -1,0 +1,31 @@
+Running 400 frames (6.68 s)...
+Executed T states: 23894412, PC: 04A7h
+Sound: 96000 samples buffered, 224412 dropped
++----------------------------------------+
+|.. MZ.1500 IPL MONITOR ..               |
+|NO EXT ROM . MINIMAL MODE               |
+|J XXXX : JUMP                           |
+|.                                       |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/iplmom_fallback.ppm

@@ -1,0 +1,1034 @@
+{
+  "monitor_roms": {
+    "main_rom": {
+      "id": "9Z-009B",
+      "address": "$0000-$0FFF",
+      "size": "4KB"
+    },
+    "sub_rom": {
+      "id": "9Z-502M",
+      "address": "$E800-$FFFF",
+      "size": "8KB (upper 6KB mapped at $E800-$FFFF)"
+    }
+  },
+  "direct_entries": [
+    {
+      "address": "$0003",
+      "name": "GETL",
+      "in": "DE=buffer",
+      "out": "CF=1 on BREAK",
+      "rsv": "all except AF",
+      "desc": "Line input from keyboard"
+    },
+    {
+      "address": "$0006",
+      "name": "CR1",
+      "in": "none",
+      "out": "none",
+      "rsv": "all",
+      "desc": "Output CR/LF to CRT"
+    },
+    {
+      "address": "$0009",
+      "name": "CR2",
+      "in": "none",
+      "out": "none",
+      "rsv": "all",
+      "desc": "Output CR/LF if cursor not at column 0"
+    },
+    {
+      "address": "$000C",
+      "name": "CRT1S",
+      "in": "none",
+      "out": "none",
+      "rsv": "all except AF",
+      "desc": "Output 1 space to CRT"
+    },
+    {
+      "address": "$000F",
+      "name": "PRNTT",
+      "in": "none",
+      "out": "none",
+      "rsv": "all except AF",
+      "desc": "Output 10-char tab to CRT"
+    },
+    {
+      "address": "$0012",
+      "name": "CRT1C",
+      "in": "A=ASCII",
+      "out": "none",
+      "rsv": "all",
+      "desc": "Output 1 char to CRT (executes control codes)"
+    },
+    {
+      "address": "$0015",
+      "name": "CRTMSG",
+      "in": "DE=str ptr",
+      "out": "none",
+      "rsv": "all",
+      "desc": "Output string until $0D/$00"
+    },
+    {
+      "address": "$001B",
+      "name": "INKEY0",
+      "in": "none",
+      "out": "A=ASCII ($00 if none)",
+      "rsv": "all except AF",
+      "desc": "Realtime keyboard scan"
+    },
+    {
+      "address": "$001E",
+      "name": "BRKCH",
+      "in": "none",
+      "out": "ZF=1 if BREAK",
+      "rsv": "all except AF",
+      "desc": "Check SHIFT+BREAK key"
+    },
+    {
+      "address": "$0021",
+      "name": "SAVE1",
+      "in": "HL=inf, BC=size(128)",
+      "out": "CF=1 on BREAK",
+      "rsv": "none",
+      "desc": "Save CMT info block"
+    },
+    {
+      "address": "$0024",
+      "name": "SAVE2",
+      "in": "HL=data, BC=size",
+      "out": "CF=1 on BREAK",
+      "rsv": "none",
+      "desc": "Save CMT data block"
+    },
+    {
+      "address": "$0027",
+      "name": "LOAD1",
+      "in": "HL=inf, BC=size",
+      "out": "CF=1 on err (A=2 checksum)",
+      "rsv": "none",
+      "desc": "Load CMT info block"
+    },
+    {
+      "address": "$002A",
+      "name": "LOAD2",
+      "in": "HL=data, BC=size",
+      "out": "CF=1 on err (A=2 checksum)",
+      "rsv": "none",
+      "desc": "Load CMT data block"
+    },
+    {
+      "address": "$002D",
+      "name": "LOAD?2",
+      "in": "HL=data, BC=size",
+      "out": "CF=1 on err (A=2 mismatch)",
+      "rsv": "none",
+      "desc": "Verify CMT data block"
+    },
+    {
+      "address": "$0030",
+      "name": "MUSIC",
+      "in": "DE=MML ptr ($0D end)",
+      "out": "none",
+      "rsv": "none",
+      "desc": "Play music"
+    },
+    {
+      "address": "$0033",
+      "name": "TIMST",
+      "in": "DE=sec, A=AM/PM",
+      "out": "none",
+      "rsv": "all except AF",
+      "desc": "Set internal clock"
+    },
+    {
+      "address": "$003B",
+      "name": "TIMRD",
+      "in": "none",
+      "out": "DE=sec, A=AM/PM",
+      "rsv": "all except AF,DE",
+      "desc": "Read internal clock"
+    },
+    {
+      "address": "$003E",
+      "name": "BEEP",
+      "in": "none",
+      "out": "none",
+      "rsv": "all except AF",
+      "desc": "Sound beep"
+    },
+    {
+      "address": "$0041",
+      "name": "TEMPO",
+      "in": "A=tempo (1..7)",
+      "out": "none",
+      "rsv": "all except AF",
+      "desc": "Set music tempo"
+    },
+    {
+      "address": "$0047",
+      "name": "MLDSP",
+      "in": "none",
+      "out": "none",
+      "rsv": "all except AF",
+      "desc": "Stop music"
+    },
+    {
+      "address": "$0058",
+      "name": "INKEY$",
+      "in": "A=mode (0,1,$FF)",
+      "out": "A=ASCII",
+      "rsv": "all except AF",
+      "desc": "Get 1 char from keyboard"
+    },
+    {
+      "address": "$00E8",
+      "name": "LDAHL",
+      "in": "HL=addr",
+      "out": "A=data",
+      "rsv": "all except AF",
+      "desc": "Read byte from VRAM/IO bank"
+    },
+    {
+      "address": "$00EE",
+      "name": "LDHLA",
+      "in": "HL=addr, A=data",
+      "out": "none",
+      "rsv": "all",
+      "desc": "Write byte to VRAM/IO bank"
+    },
+    {
+      "address": "$0108",
+      "name": "PUSHR",
+      "in": "none",
+      "out": "none",
+      "rsv": "all except IX",
+      "desc": "Push HL,DE,BC,IX"
+    },
+    {
+      "address": "$011B",
+      "name": "CHKACC",
+      "in": "A=val (inline table)",
+      "out": "ZF=1 if match",
+      "rsv": "all except FLAG",
+      "desc": "Compare A against inline byte list"
+    },
+    {
+      "address": "$E800",
+      "name": "START0",
+      "in": "none",
+      "out": "none",
+      "rsv": "none",
+      "desc": "Sub-monitor cold start"
+    },
+    {
+      "address": "$E804",
+      "name": "STRT00",
+      "in": "none",
+      "out": "none",
+      "rsv": "none",
+      "desc": "Sub-monitor command loop"
+    },
+    {
+      "address": "$E807",
+      "name": "PSGRS0",
+      "in": "none",
+      "out": "none",
+      "rsv": "none",
+      "desc": "Mute/Reset all PSG channels"
+    },
+    {
+      "address": "$E80A",
+      "name": "PALRES",
+      "in": "none",
+      "out": "none",
+      "rsv": "none",
+      "desc": "Reset color palette 0..7"
+    },
+    {
+      "address": "$FA00",
+      "name": "QDIO",
+      "in": "QDTBL ($1130-$1139)",
+      "out": "CF=1 on err, A=err code",
+      "rsv": "none",
+      "desc": "Quick Disk IOCS entry (also $E80D)"
+    }
+  ],
+  "rst3_syscalls": [
+    {
+      "code": "$00",
+      "name": ".MONOP",
+      "desc": "Return to RAM monitor"
+    },
+    {
+      "code": "$01",
+      "name": ".CR1",
+      "desc": "CRT newline"
+    },
+    {
+      "code": "$02",
+      "name": ".CR2",
+      "desc": "CRT conditional newline"
+    },
+    {
+      "code": "$03",
+      "name": ".CRT1C",
+      "desc": "CRT 1-char output (execute ctrl)"
+    },
+    {
+      "code": "$04",
+      "name": ".CRT1X",
+      "desc": "CRT 1-char output (reverse ctrl)"
+    },
+    {
+      "code": "$05",
+      "name": ".CRTMS",
+      "desc": "CRT string output ($00 end)"
+    },
+    {
+      "code": "$06",
+      "name": ".LPTOT",
+      "desc": "Printer 1-char raw output"
+    },
+    {
+      "code": "$07",
+      "name": ".LPT1C",
+      "desc": "Printer 1-char converted output"
+    },
+    {
+      "code": "$08",
+      "name": ".&CR",
+      "desc": "CRT/LPT newline"
+    },
+    {
+      "code": "$09",
+      "name": ".&1C",
+      "desc": "CRT/LPT 1-char output"
+    },
+    {
+      "code": "$0A",
+      "name": ".&1CX",
+      "desc": "CRT/LPT 1-char output (reverse ctrl)"
+    },
+    {
+      "code": "$0B",
+      "name": ".&MSG",
+      "desc": "CRT/LPT string output ($00 end)"
+    },
+    {
+      "code": "$0C",
+      "name": ".GETL",
+      "desc": "Line input"
+    },
+    {
+      "code": "$0D",
+      "name": ".INKEY",
+      "desc": "1-char key input"
+    },
+    {
+      "code": "$0E",
+      "name": ".BREAK",
+      "desc": "Check BREAK key"
+    },
+    {
+      "code": "$0F",
+      "name": ".HALT",
+      "desc": "Pause on SPACE key"
+    },
+    {
+      "code": "$10",
+      "name": ".DI",
+      "desc": "Stop spool/music and DI"
+    },
+    {
+      "code": "$11",
+      "name": ".EI",
+      "desc": "Start spool and EI"
+    },
+    {
+      "code": "$13",
+      "name": ".DEASC",
+      "desc": "ASCII decimal to binary DE"
+    },
+    {
+      "code": "$14",
+      "name": ".DEHEX",
+      "desc": "ASCII hex to binary DE"
+    },
+    {
+      "code": "$15",
+      "name": ".CKHEX",
+      "desc": "Validate hex char in A"
+    },
+    {
+      "code": "$16",
+      "name": ".ASCHL",
+      "desc": "Binary HL to ASCII decimal"
+    },
+    {
+      "code": "$17",
+      "name": ".COUNT",
+      "desc": "Count string length ($00 end)"
+    },
+    {
+      "code": "$18",
+      "name": ".ADDP0",
+      "desc": "Add DE to POOL..TMPEND"
+    },
+    {
+      "code": "$19",
+      "name": ".ADDP1",
+      "desc": "Add DE to VARST..TMPEND"
+    },
+    {
+      "code": "$1A",
+      "name": ".ADDP2",
+      "desc": "Add DE to STRST..TMPEND"
+    },
+    {
+      "code": "$1B",
+      "name": ".ERRX",
+      "desc": "Display error message"
+    },
+    {
+      "code": "$1C",
+      "name": ".?ADCN",
+      "desc": "Convert MZ-ASCII to Display code"
+    },
+    {
+      "code": "$1D",
+      "name": ".?DACN",
+      "desc": "Convert Display code to MZ-ASCII"
+    },
+    {
+      "code": "$1E",
+      "name": ".?PNT1",
+      "desc": "Calculate VRAM address from (L=X, H=Y)"
+    },
+    {
+      "code": "$20",
+      "name": ".BELL",
+      "desc": "Stop music and sound bell"
+    },
+    {
+      "code": "$21",
+      "name": ".PLAY",
+      "desc": "Play MML on channel A (MZ-1500)"
+    },
+    {
+      "code": "$22",
+      "name": ".SOUND",
+      "desc": "PSG direct or tone output (MZ-1500)"
+    },
+    {
+      "code": "$23",
+      "name": ".MCTRL",
+      "desc": "Music control B=0..3 (MZ-1500)"
+    },
+    {
+      "code": "$25",
+      "name": ".TIMRD",
+      "desc": "Read clock"
+    },
+    {
+      "code": "$26",
+      "name": ".TIMST",
+      "desc": "Set clock"
+    },
+    {
+      "code": "$28",
+      "name": ".CLRIO",
+      "desc": "Kill all files & init IOCS"
+    },
+    {
+      "code": "$29",
+      "name": ".SEGAD",
+      "desc": "Get segment address"
+    },
+    {
+      "code": "$2A",
+      "name": ".OPSEG",
+      "desc": "Open segment"
+    },
+    {
+      "code": "$2B",
+      "name": ".DLSEG",
+      "desc": "Delete segment"
+    },
+    {
+      "code": "$2C",
+      "name": ".DEVNM",
+      "desc": "Parse device name"
+    },
+    {
+      "code": "$2D",
+      "name": ".DEVFN",
+      "desc": "Parse device and file name"
+    },
+    {
+      "code": "$2E",
+      "name": ".LUCHK",
+      "desc": "Check logical unit open status"
+    },
+    {
+      "code": "$2F",
+      "name": ".LOPEN",
+      "desc": "Open file for LOAD/MERGE/CHAIN/RUN/VERIFY"
+    },
+    {
+      "code": "$30",
+      "name": ".LOADF",
+      "desc": "Load file data"
+    },
+    {
+      "code": "$31",
+      "name": ".SAVEF",
+      "desc": "Save file data"
+    },
+    {
+      "code": "$32",
+      "name": ".VRFYF",
+      "desc": "Verify file data"
+    },
+    {
+      "code": "$33",
+      "name": ".RWOPN",
+      "desc": "ROPEN or WOPEN sequential file"
+    },
+    {
+      "code": "$34",
+      "name": ".INSTT",
+      "desc": "Input start"
+    },
+    {
+      "code": "$35",
+      "name": ".INMSG",
+      "desc": "Read line from file"
+    },
+    {
+      "code": "$36",
+      "name": ".INDAT",
+      "desc": "Parse 1 item from buffer"
+    },
+    {
+      "code": "$37",
+      "name": ".PRSTR",
+      "desc": "Write string to file"
+    },
+    {
+      "code": "$38",
+      "name": ".CLKL",
+      "desc": "Close or Kill logical unit"
+    },
+    {
+      "code": "$39",
+      "name": ".DIR",
+      "desc": "Display directory"
+    },
+    {
+      "code": "$3A",
+      "name": ".SETDF",
+      "desc": "Set default device"
+    },
+    {
+      "code": "$3B",
+      "name": ".LSALL",
+      "desc": "LOAD ALL / SAVE ALL (QD <-> RAM)"
+    },
+    {
+      "code": "$3C",
+      "name": ".FINIT",
+      "desc": "Initialize I/O driver"
+    },
+    {
+      "code": "$3D",
+      "name": ".DELET",
+      "desc": "Delete file"
+    },
+    {
+      "code": "$3E",
+      "name": ".RENAM",
+      "desc": "Rename file"
+    },
+    {
+      "code": "$3F",
+      "name": ".LOCK",
+      "desc": "Lock/Unlock file"
+    },
+    {
+      "code": "$40",
+      "name": ".RECST",
+      "desc": "Set random file record number"
+    },
+    {
+      "code": "$41",
+      "name": ".INREC",
+      "desc": "Read random file record"
+    },
+    {
+      "code": "$42",
+      "name": ".PRREC",
+      "desc": "Write random file record"
+    },
+    {
+      "code": "$43",
+      "name": ".ERCVR",
+      "desc": "Error recovery & stop FD/QD motor"
+    },
+    {
+      "code": "$44",
+      "name": ".SWAP",
+      "desc": "Swap program file"
+    },
+    {
+      "code": "$45",
+      "name": ".CLS",
+      "desc": "Clear screen page A (MZ-1500)"
+    },
+    {
+      "code": "$46",
+      "name": ".POSCK",
+      "desc": "Check graphic coordinate bounds"
+    },
+    {
+      "code": "$47",
+      "name": ".POSSV",
+      "desc": "Save graphic position to POINTX/Y"
+    },
+    {
+      "code": "$48",
+      "name": ".PSET",
+      "desc": "Graphic SET/RESET"
+    },
+    {
+      "code": "$49",
+      "name": ".LINE",
+      "desc": "Graphic LINE/BLINE"
+    },
+    {
+      "code": "$4A",
+      "name": ".PATTR",
+      "desc": "Graphic PATTERN"
+    },
+    {
+      "code": "$4B",
+      "name": ".BOX",
+      "desc": "Graphic BOX"
+    },
+    {
+      "code": "$4C",
+      "name": ".PAINT",
+      "desc": "Graphic PAINT"
+    },
+    {
+      "code": "$4D",
+      "name": ".CIRCL",
+      "desc": "Graphic CIRCLE"
+    },
+    {
+      "code": "$4E",
+      "name": ".POINT",
+      "desc": "Graphic POINT(X,Y)"
+    },
+    {
+      "code": "$4F",
+      "name": ".HCPY",
+      "desc": "Hard copy screen to printer"
+    }
+  ],
+  "qdio_commands": [
+    {
+      "cmd": "$01",
+      "name": "Ready / Write-Protect Check",
+      "qdpb": "$00=Ready only, nonzero=Ready+WriteProtect"
+    },
+    {
+      "cmd": "$02",
+      "name": "Format",
+      "qdpb": "ignored"
+    },
+    {
+      "cmd": "$03",
+      "name": "Read",
+      "qdpb": "$00=Info Block (64B), $01=Data Block"
+    },
+    {
+      "cmd": "$04",
+      "name": "Write",
+      "qdpb": "Bit0: 0=Info+Data/1=Data, Bit1: 0=Unblocked/1=Blocked, Bit2: 1=Close"
+    },
+    {
+      "cmd": "$05",
+      "name": "Header Point Clear",
+      "qdpb": "ignored"
+    },
+    {
+      "cmd": "$06",
+      "name": "Motor Off",
+      "qdpb": "ignored"
+    }
+  ],
+  "qd_error_codes": [
+    {
+      "dec": 40,
+      "hex": "$28",
+      "symbol": "NTFECD",
+      "message": "QD: FILE NOT FOUND"
+    },
+    {
+      "dec": 41,
+      "hex": "$29",
+      "symbol": "HDERCD",
+      "message": "QD: HARD ERR"
+    },
+    {
+      "dec": 42,
+      "hex": "$2A",
+      "symbol": "ALEXCD",
+      "message": "QD: ALREADY EXIST ERR"
+    },
+    {
+      "dec": 46,
+      "hex": "$2E",
+      "symbol": "WPRTCD",
+      "message": "QD: WRITE PROTECT"
+    },
+    {
+      "dec": 50,
+      "hex": "$32",
+      "symbol": "QNTRCD",
+      "message": "QD: NOT READY"
+    },
+    {
+      "dec": 51,
+      "hex": "$33",
+      "symbol": "TMFECD",
+      "message": "QD: TOO MANY FILES ERR"
+    },
+    {
+      "dec": 53,
+      "hex": "$35",
+      "symbol": "NFSECD",
+      "message": "QD: NO FILE SPACE ERR"
+    },
+    {
+      "dec": 54,
+      "hex": "$36",
+      "symbol": "UNFMCD",
+      "message": "QD: UNFORMAT ERR"
+    },
+    {
+      "dec": 57,
+      "hex": "$39",
+      "symbol": "BDSKCD",
+      "message": "QD: BAD DISK ERR"
+    }
+  ],
+  "workarea_map": [
+    {
+      "addr": "$004D",
+      "name": "INPFLG",
+      "len": 1,
+      "desc": "0: PLOT OFF, 1: PLOT ON"
+    },
+    {
+      "addr": "$004E",
+      "name": "SCRLFG",
+      "len": 1,
+      "desc": "Scroll window flag"
+    },
+    {
+      "addr": "$004F",
+      "name": "LINLIM",
+      "len": 1,
+      "desc": "Max length of 1 line"
+    },
+    {
+      "addr": "$0050",
+      "name": "CMTMSG",
+      "len": 1,
+      "desc": "0: display CMT messages"
+    },
+    {
+      "addr": "$0054",
+      "name": "CURX",
+      "len": 1,
+      "desc": "Cursor X (0..39)"
+    },
+    {
+      "addr": "$0055",
+      "name": "CURY",
+      "len": 1,
+      "desc": "Cursor Y (0..24)"
+    },
+    {
+      "addr": "$0056",
+      "name": "CURYST",
+      "len": 1,
+      "desc": "Y-scroll start"
+    },
+    {
+      "addr": "$0057",
+      "name": "CURYED",
+      "len": 1,
+      "desc": "Y-scroll end"
+    },
+    {
+      "addr": "$0058",
+      "name": "CURXST",
+      "len": 1,
+      "desc": "X-scroll start"
+    },
+    {
+      "addr": "$0059",
+      "name": "CURXED",
+      "len": 1,
+      "desc": "X-scroll end"
+    },
+    {
+      "addr": "$005D",
+      "name": "COLORF",
+      "len": 1,
+      "desc": "Default CCOLOR attribute"
+    },
+    {
+      "addr": "$005E",
+      "name": "CROMSL",
+      "len": 1,
+      "desc": "CG-ROM select (0/1)"
+    },
+    {
+      "addr": "$0060",
+      "name": "CURMAK",
+      "len": 1,
+      "desc": "Cursor display code"
+    },
+    {
+      "addr": "$0067",
+      "name": "CONTTB",
+      "len": 32,
+      "desc": "Control code jump table (16x2B)"
+    },
+    {
+      "addr": "$00A7",
+      "name": "SCRNT0",
+      "len": 51,
+      "desc": "Line concatenate flags"
+    },
+    {
+      "addr": "$00E3",
+      "name": "SYSSTA",
+      "len": 1,
+      "desc": "Hot start jump address"
+    },
+    {
+      "addr": "$0188",
+      "name": "ERRORP",
+      "len": 1,
+      "desc": "Error handling jump address"
+    },
+    {
+      "addr": "$1000",
+      "name": "ELMD",
+      "len": 64,
+      "desc": "Directory entry work area ($1000:Mode, $1001:Name, $1012:Lock, $1013:SysID, $1014:Size, $1016:Load, $1018:Exec)"
+    },
+    {
+      "addr": "$1040",
+      "name": "ZTOP",
+      "len": 10,
+      "desc": "Logical unit work ($1040:ZTOP, $1042:ZLOG, $1043:ZRWX, $1044:ZEQT, $1046:ZCH, $1047:ZEOF)"
+    },
+    {
+      "addr": "$104A",
+      "name": "ZNXT",
+      "len": 29,
+      "desc": "Device table ($104A:ZNXT, $104C:ZDEVNM)"
+    },
+    {
+      "addr": "$1069",
+      "name": "DCHAN",
+      "len": 1,
+      "desc": "Default channel No."
+    },
+    {
+      "addr": "$106A",
+      "name": "DDEV",
+      "len": 2,
+      "desc": "Default device table address"
+    },
+    {
+      "addr": "$1070",
+      "name": "TEXTST",
+      "len": 2,
+      "desc": "BASIC text area start"
+    },
+    {
+      "addr": "$1072",
+      "name": "POOL",
+      "len": 2,
+      "desc": "IOCS work area start"
+    },
+    {
+      "addr": "$1074",
+      "name": "VARST",
+      "len": 2,
+      "desc": "BASIC variable table start"
+    },
+    {
+      "addr": "$1076",
+      "name": "STRST",
+      "len": 2,
+      "desc": "BASIC string area start"
+    },
+    {
+      "addr": "$1078",
+      "name": "VARED",
+      "len": 2,
+      "desc": "BASIC temporary area start"
+    },
+    {
+      "addr": "$107A",
+      "name": "TMPEND",
+      "len": 2,
+      "desc": "BASIC temporary area end"
+    },
+    {
+      "addr": "$107C",
+      "name": "INTFAC",
+      "len": 2,
+      "desc": "BASIC floating accumulator start"
+    },
+    {
+      "addr": "$107E",
+      "name": "MEMLMT",
+      "len": 2,
+      "desc": "BASIC LIMIT address"
+    },
+    {
+      "addr": "$1080",
+      "name": "MEMMAX",
+      "len": 2,
+      "desc": "Remaining free bytes"
+    },
+    {
+      "addr": "$1088",
+      "name": "POINTX",
+      "len": 2,
+      "desc": "Graphic position X"
+    },
+    {
+      "addr": "$108A",
+      "name": "POINTY",
+      "len": 2,
+      "desc": "Graphic position Y"
+    },
+    {
+      "addr": "$108C",
+      "name": "CRTMOD",
+      "len": 1,
+      "desc": "0: Graphic mode, 1: Image mode"
+    },
+    {
+      "addr": "$108D",
+      "name": "COL",
+      "len": 1,
+      "desc": "Default graphic color"
+    },
+    {
+      "addr": "$108E",
+      "name": "BITFU",
+      "len": 1,
+      "desc": "Default graphic write mode (0/1)"
+    },
+    {
+      "addr": "$108F",
+      "name": "PRTYD",
+      "len": 1,
+      "desc": "Screen priority data"
+    },
+    {
+      "addr": "$1090",
+      "name": "DISPX",
+      "len": 1,
+      "desc": "CRT/LPT work (0:MSG, 1:MSGX)"
+    },
+    {
+      "addr": "$1091",
+      "name": "FILOUT",
+      "len": 1,
+      "desc": "0:CRT, 1:LPT"
+    },
+    {
+      "addr": "$1092",
+      "name": "PSEL",
+      "len": 1,
+      "desc": "Printer select"
+    },
+    {
+      "addr": "$1093",
+      "name": "PCRLF",
+      "len": 1,
+      "desc": "Printer CRLF code ($0A/$0D)"
+    },
+    {
+      "addr": "$1097",
+      "name": "PNMODE",
+      "len": 1,
+      "desc": "Plotter mode (1:Text, 2:Graph)"
+    },
+    {
+      "addr": "$10A0",
+      "name": "STACK",
+      "len": 90,
+      "desc": "Monitor stack area ($10A0-$10F9)"
+    },
+    {
+      "addr": "$10F0",
+      "name": "IBUFE",
+      "len": 128,
+      "desc": "CMT/QD Info block buffer ($10F0:ATRB, $10F1:NAME, $1102:SIZE, $1104:DTADR/QSIZE, $1106:EXADR/QDTADR, $1108:QEXADR)"
+    },
+    {
+      "addr": "$1130",
+      "name": "QDTBL",
+      "len": 10,
+      "desc": "QD IOCS parameter table (QDPA..QDPI)"
+    },
+    {
+      "addr": "$119E",
+      "name": "TEMPW",
+      "len": 1,
+      "desc": "Music tempo data (1..7)"
+    },
+    {
+      "addr": "$11A4",
+      "name": "KEYBUF",
+      "len": 270,
+      "desc": "Keyboard input buffer"
+    },
+    {
+      "addr": "$12C0",
+      "name": "FUNBUF",
+      "len": 160,
+      "desc": "Definable function key buffer (16B x 10)"
+    },
+    {
+      "addr": "$1360",
+      "name": "INBUFC",
+      "len": 1,
+      "desc": "Pending key counter"
+    },
+    {
+      "addr": "$1361",
+      "name": "INBUFL",
+      "len": 1,
+      "desc": "Pending key length"
+    },
+    {
+      "addr": "$1362",
+      "name": "INBUF",
+      "len": 16,
+      "desc": "Pending key buffer"
+    }
+  ]
+}

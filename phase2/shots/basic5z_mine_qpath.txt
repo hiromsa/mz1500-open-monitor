@@ -1,0 +1,33 @@
+Quick disk swap scheduled: /home/hatch/workspace/user/files/MZ1500Basic.qdf @ frame 500
+Running 3000 frames (50.06 s)...
+Frame 500: quick disk swapped -> /home/hatch/workspace/user/files/MZ1500Basic.qdf
+Executed T states: 179208000, PC: 08D8h
+Sound: 96000 samples buffered, 2307094 dropped
++----------------------------------------+
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/basic5z_mine_qpath.ppm

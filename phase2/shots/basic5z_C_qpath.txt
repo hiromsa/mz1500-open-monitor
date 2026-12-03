@@ -1,0 +1,33 @@
+Quick disk swap scheduled: /home/hatch/workspace/user/files/MZ1500Basic.qdf @ frame 500
+Running 3000 frames (50.06 s)...
+Frame 500: quick disk swapped -> /home/hatch/workspace/user/files/MZ1500Basic.qdf
+Executed T states: 179208001, PC: 050Ah
+Sound: 96000 samples buffered, 2307094 dropped
++----------------------------------------+
+|                                        |
+| ...................................... |
+|  BASIC INTERPRETER    MZ.5Z001 V1.0A   |
+|   COPYRIGHT .C. 1984 BY SHARP CORP.    |
+| ...................................... |
+|                                        |
+| 22944 BYTES FREE                       |
+|                                        |
+|READY                                   |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/basic5z_C_qpath.ppm

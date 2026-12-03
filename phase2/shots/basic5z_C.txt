@@ -1,0 +1,32 @@
+Quick disk image inserted: /home/hatch/workspace/user/files/MZ1500Basic.qdf
+Running 2000 frames (33.38 s)...
+Executed T states: 119472006, PC: 04F4h
+Sound: 96000 samples buffered, 1506062 dropped
++----------------------------------------+
+|                                        |
+| ...................................... |
+|  BASIC INTERPRETER    MZ.5Z001 V1.0A   |
+|   COPYRIGHT .C. 1984 BY SHARP CORP.    |
+| ...................................... |
+|                                        |
+| 22944 BYTES FREE                       |
+|                                        |
+|READY                                   |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/basic5z_C.ppm

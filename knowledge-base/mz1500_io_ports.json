@@ -1,0 +1,320 @@
+{
+  "system": "SHARP MZ-1500",
+  "cpu": "SHARP LH0080A (Z80A) @ 3.579545 MHz",
+  "memory_map": {
+    "0000-0FFF": {
+      "default": "Monitor ROM I (9Z-009B, 4KB, 1 wait on M1)",
+      "switched_by": {
+        "OUT $E0": "System DRAM",
+        "OUT $E2": "Monitor ROM I",
+        "OUT $E4": "Monitor ROM I"
+      }
+    },
+    "1000-CFFF": {
+      "default": "System DRAM (48KB, always mapped)"
+    },
+    "D000-FFFF": {
+      "default": "VRAM / Memory-mapped I/O / Monitor ROM II (9Z-502M)",
+      "switched_by": {
+        "OUT $E1": "System DRAM (12KB, full 64KB RAM mode)",
+        "OUT $E3": "VRAM / I/O / Monitor ROM II",
+        "OUT $E4": "VRAM / I/O / Monitor ROM II (and closes PCG bank)",
+        "OUT $E5 (A=$00)": "CG-ROM (D000-DFFF, E000-EFFF mirror)",
+        "OUT $E5 (A=$01)": "PCG-RAM Blue Plane P0 (D000-EFFF)",
+        "OUT $E5 (A=$02)": "PCG-RAM Red Plane P1 (D000-EFFF)",
+        "OUT $E5 (A=$03)": "PCG-RAM Green Plane P2 (D000-EFFF)",
+        "OUT $E6": "Close CG/PCG bank and restore previous D000-FFFF bank"
+      },
+      "sub_regions_when_io_bank_active": {
+        "D000-D3FF": "Text VRAM (40x25 = 1000 bytes, D000-D3E7)",
+        "D400-D7FF": "PCG VRAM 1 (MZ-1500: PCGN[7:0], D400-D7E7)",
+        "D800-DBFF": "Attribute VRAM (Bit7: ATB CG1/CG2, Bit6-4: FC, Bit2-0: BC)",
+        "DC00-DFFF": "PCG VRAM 2 (MZ-1500: Bit7 PCGE enable, Bit1-0 PCGN[9:8])",
+        "E000-E00F": "Memory-mapped I/O (8255, 8253, Joystick/Blanking)",
+        "E010-E7FF": "Undefined (reads $FF)",
+        "E800-FFFF": "Sub-Monitor ROM II & IPL (9Z-502M)"
+      }
+    }
+  },
+  "memory_mapped_io": [
+    {
+      "address": "$E000",
+      "rw": "W",
+      "device": "8255 PPI Port A",
+      "bits": {
+        "7": "556RST (0=reset cursor blink timer)",
+        "3..0": "KEYSTROBE (0..9)"
+      }
+    },
+    {
+      "address": "$E001",
+      "rw": "R",
+      "device": "8255 PPI Port B",
+      "bits": {
+        "7..0": "Keyboard matrix scan data (active low)"
+      }
+    },
+    {
+      "address": "$E002",
+      "rw": "R/W",
+      "device": "8255 PPI Port C",
+      "bits": {
+        "7": "VBLK (R)",
+        "6": "556OUT (R)",
+        "5": "RDATA (R)",
+        "4": "MOTOR (R)",
+        "3": "M-ON (W, rising edge)",
+        "2": "INTMSK (W, 1=enable 8253 Ch.2 int)",
+        "1": "WDATA (W)",
+        "0": "SOUNDMSK (W, MZ-1500: 1=enable 8253 Ch.0 sound)"
+      }
+    },
+    {
+      "address": "$E003",
+      "rw": "W",
+      "device": "8255 PPI Control",
+      "description": "Mode set ($8A) or Port C bit set/reset"
+    },
+    {
+      "address": "$E004",
+      "rw": "R/W",
+      "device": "8253 PIT Counter 0",
+      "description": "Mode 3 square wave generator (895 kHz input) for beep/error sound"
+    },
+    {
+      "address": "$E005",
+      "rw": "R/W",
+      "device": "8253 PIT Counter 1",
+      "description": "Mode 2 rate generator (15.7 kHz HBLK input) -> cascades to Ch.2"
+    },
+    {
+      "address": "$E006",
+      "rw": "R/W",
+      "device": "8253 PIT Counter 2",
+      "description": "Mode 0 terminal count (24-hour clock & timer interrupt)"
+    },
+    {
+      "address": "$E007",
+      "rw": "W",
+      "device": "8253 PIT Control",
+      "bits": {
+        "7..6": "SC1..0",
+        "5..4": "RL1..0",
+        "3..1": "M2..0",
+        "0": "BCD"
+      }
+    },
+    {
+      "address": "$E008",
+      "rw": "R",
+      "device": "Status / Joystick",
+      "bits": {
+        "7": "HBLK",
+        "6": "JB2",
+        "5": "JB1",
+        "4": "JA2",
+        "3": "JA1",
+        "2": "TEMPO"
+      }
+    },
+    {
+      "address": "$E008",
+      "rw": "W",
+      "device": "8253 GATE0",
+      "bits": {
+        "0": "GATE (to 8253 Ch.0 GATE input)"
+      }
+    }
+  ],
+  "io_ports": [
+    {
+      "port": "$B0-$B3",
+      "rw": "R/W",
+      "device": "MZ-8B103 RS-232C (Expansion Unit)",
+      "channels": {
+        "RS1": "$B0(Data)/$B1(Ctrl)",
+        "RS2": "$B2(Data)/$B3(Ctrl)"
+      }
+    },
+    {
+      "port": "$B8",
+      "rw": "W",
+      "device": "MZ-1R23 Kanji ROM / MZ-1R24 Dictionary ROM Control",
+      "bits": {
+        "7": "KANJI (1=Kanji, 0=Dict)",
+        "6": "ENDIAN",
+        "1..0": "Dict Bank (0..3)"
+      }
+    },
+    {
+      "port": "$B9",
+      "rw": "R/W",
+      "device": "MZ-1R23 / MZ-1R24 Data & Address",
+      "description": "Write: address/pattern no (A15..A8, D7..D0); Read: auto-increment pattern/dict byte"
+    },
+    {
+      "port": "$D0-$D3",
+      "rw": "R/W",
+      "device": "MZ-8B103 RS-232C (Internal Slot)",
+      "channels": {
+        "RS3": "$D0(Data)/$D1(Ctrl)",
+        "RS4": "$D2(Data)/$D3(Ctrl)"
+      }
+    },
+    {
+      "port": "$D8-$DD",
+      "rw": "R/W",
+      "device": "MZ-1E05 Mini FDD I/F (MB8876)",
+      "registers": {
+        "$D8": "Status(R)/Cmd(W)",
+        "$D9": "Track",
+        "$DA": "Sector",
+        "$DB": "Data",
+        "$DC": "Motor/Drive",
+        "$DD": "Side"
+      }
+    },
+    {
+      "port": "$E0-$E6",
+      "rw": "W",
+      "device": "M60719 Memory Bank Control",
+      "description": "Bank switching for $0000-$0FFF and $D000-$FFFF"
+    },
+    {
+      "port": "$E8",
+      "rw": "R/W",
+      "device": "MZ-1M08 Voice Board",
+      "bits_write": {
+        "7": "ACL (1=Reset)",
+        "6": "/N1 (0=Int ROM, 1=Ext ROM)",
+        "5": "BUSY",
+        "0": "Serial DATA"
+      },
+      "bits_read": {
+        "7": "ACK"
+      }
+    },
+    {
+      "port": "$E9",
+      "rw": "W",
+      "device": "PSG1 + PSG2 Simultaneous Write",
+      "description": "Writes same byte to both SN76489AN chips"
+    },
+    {
+      "port": "$EA",
+      "rw": "R/W",
+      "device": "MZ-1R18 RAM File Data",
+      "description": "Read/Write data byte and auto-increment 16-bit address counter"
+    },
+    {
+      "port": "$EB",
+      "rw": "W",
+      "device": "MZ-1R18 RAM File Address Latch",
+      "description": "Upper byte = A15..A8 (B reg), Lower byte = D7..D0"
+    },
+    {
+      "port": "$F0",
+      "rw": "W",
+      "device": "Screen Priority & PCG Display",
+      "bits": {
+        "1": "Priority (0: Text>PCG>BG, 1: PCG>Text>BG)",
+        "0": "PCG Display (0: Hide, 1: Show)"
+      }
+    },
+    {
+      "port": "$F1",
+      "rw": "W",
+      "device": "Color Palette Register",
+      "bits": {
+        "6..4": "Palette Code (0..7)",
+        "2..0": "Color Code (0..7: Black,Blue,Red,Magenta,Green,Cyan,Yellow,White)"
+      }
+    },
+    {
+      "port": "$F2",
+      "rw": "W",
+      "device": "PSG 1 (SN76489AN L-Ch / Out 1)",
+      "description": "3 tone + 1 noise generator, clock 3.579545 MHz"
+    },
+    {
+      "port": "$F3",
+      "rw": "W",
+      "device": "PSG 2 (SN76489AN R-Ch / Out 2)",
+      "description": "3 tone + 1 noise generator, clock 3.579545 MHz"
+    },
+    {
+      "port": "$F4-$F7",
+      "rw": "R/W",
+      "device": "Quick Disk I/F (Z80A-SIO/0 LH0084A)",
+      "registers": {
+        "$F4": "Ch.A Data",
+        "$F5": "Ch.B Data",
+        "$F6": "Ch.A Control",
+        "$F7": "Ch.B Control"
+      }
+    },
+    {
+      "port": "$F8-$FA",
+      "rw": "R/W",
+      "device": "MZ-1R12 CMOS RAM Board (32KB)",
+      "registers": {
+        "$F8": "Reset addr(R)/High addr(W)",
+        "$F9": "Data read+inc(R)/Low addr(W)",
+        "$FA": "Data write+inc(W)"
+      }
+    },
+    {
+      "port": "$FC-$FF",
+      "rw": "R/W",
+      "device": "Printer I/F & Timer Interrupt (Z80A-PIO LH0081A)",
+      "registers": {
+        "$FC": "Port A Ctrl",
+        "$FD": "Port B Ctrl",
+        "$FE": "Port A Data (Ctrl/Int)",
+        "$FF": "Port B Data (Printer Out)"
+      }
+    }
+  ],
+  "palette_colors": [
+    {
+      "code": 0,
+      "name": "Black",
+      "rgb_bits": "000"
+    },
+    {
+      "code": 1,
+      "name": "Blue",
+      "rgb_bits": "001"
+    },
+    {
+      "code": 2,
+      "name": "Red",
+      "rgb_bits": "010"
+    },
+    {
+      "code": 3,
+      "name": "Magenta",
+      "rgb_bits": "011"
+    },
+    {
+      "code": 4,
+      "name": "Green",
+      "rgb_bits": "100"
+    },
+    {
+      "code": 5,
+      "name": "Cyan",
+      "rgb_bits": "101"
+    },
+    {
+      "code": 6,
+      "name": "Yellow",
+      "rgb_bits": "110"
+    },
+    {
+      "code": 7,
+      "name": "White",
+      "rgb_bits": "111"
+    }
+  ]
+}

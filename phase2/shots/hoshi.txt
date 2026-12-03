@@ -1,0 +1,32 @@
+Quick disk image inserted: /home/hatch/workspace/your_files/HOSHI.mzt
+Running 900 frames (15.02 s)...
+Executed T states: 53762404, PC: 14FEh
+Sound: 96000 samples buffered, 624928 dropped
++----------------------------------------+
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|        .                      .        |
+|                                        |
+|              HOSHI CATCH               |
+|                                        |
+|                                        |
+|     .                            .     |
+|                                        |
+|                                        |
+|               PUSH SPACE               |
+|                                        |
+|                                        |
+|           READY TO CATCH               |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
+|                                        |
++----------------------------------------+
+Frame buffer written to shots/hoshi.ppm
