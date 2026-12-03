@@ -92,3 +92,11 @@
 
 - `phase4/gen_font.py`（`phase4/build.sh`）により 4,096B の `phase4/FONT.ROM` を新規生成（純正 `FONT.ROM` 非参照、`ADCN_TBL`・`KTBL_KANA` のクリーンルーム配置仕様のみに基づくオリジナル 8×8 ビットマップ）。
 - CG-I（英大文字・数字・記号・カタカナ・セミグラフィック・`5Z001 BASIC` 枠線）および CG-II（英小文字・ひらがな・共通記号）を実装し、**純正 ROM データを一切使わない完全自作 3-ROM 構成（`IPL.ROM` + `EXT.ROM` + `FONT.ROM`）** で起動画面・モニタ・5Z001 BASIC・各ゲームの表示と動作を確認済み。
+
+## フェーズ3 第四段（QD 書込み・CMT セーブ/ベリファイ・5Z001 書込互換）— 完了（2026-12-03）
+
+- **`phase3/monitor_ext.asm` ソース統合・機能拡充（6,144B 厳密サイズ／警告 0）**：
+  - `QDIO ($FA00)` にコマンド `02`（Format）およびコマンド `04`（Write：`QDPB=1/2/4`、`$D000` 以上高域RAMの中継書込・ブロックファイル更新）を実装。ライトプロテクト検出 (`$2E`) も統一。
+  - EXT モニタコマンドを拡充：`QD`（ディレクトリ一覧）、`QF`（フォーマット）、`QS`（OBJ ファイルを QD へ保存）、`S`（CMT へ `.mzt` PWM セーブ）、`V`（CMT ベリファイ比較）、`C`（CMT ブート）、`D [ADDR]`、`M <ADDR>`、`J`、`Q`、`F`、`H`、`X`。
+  - **5Z001 BASIC 相互検証**：自作 3-ROM 環境上で `MZ-5Z001 V1.0A` の `INIT` → `10 PRINT 777` → `SAVE "BASTST"` → `NEW` → `LOAD "BASTST"` → `LIST` ラウンドトリップに合格。
+- **C# エミュレータ連携実装**：`QuickDiskImage.CreateBlankQdfBytes`（バグ修正含む）、`MainWindow` 終了時 QD 自動フラッシュ・QD メニュー拡張、`DataRecorder` PWM→`.mzt` 録音デコーダ・GUI 連携、`TapeFastLoad` / `TapeAutoKeyEnabled` 接続、`MZ-1R18` 64KB RAM ファイル (`$EA/$EB`) を追加。詳しくは [REMAINING_TASKS.md](REMAINING_TASKS.md) 参照。

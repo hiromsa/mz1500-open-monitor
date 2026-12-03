@@ -11,6 +11,7 @@
 ; ============================================================
 
 ; ---- ワークエリア (KB 02 §6 の配置に従う) ----
+; 注: C=CMT, S=SAVE, V=VERIFY, Q/QD/QF/QS=QD, F=FD, D=DUMP, M=MODIFY, H=HELP, J=JUMP, X=MENU
 IBUFE   EQU $10F0           ; 情報ブロックバッファ (64B 使用)
 QDPA    EQU $1130           ; QDIO コマンド
 QDPB    EQU $1131           ; QDIO サブパラメータ
@@ -38,6 +39,8 @@ TMPW    EQU $11D4           ; 汎用 word
 LD_ORG  EQU $11D6           ; ロード開始アドレス (CRC 後計算用)
 CRCPTR  EQU $11D8           ; CRC 後計算の現在アドレス
 CHUNK   EQU $11DA           ; CRC 後計算のチャンク長
+QB_PEND EQU $11DC           ; 予約
+DMPPTR  EQU $11DE           ; D コマンド次回ダンプアドレス (word)
 LD_SIZE EQU $11E0           ; スタブ用: 全サイズ (word)
 LD_LSEC EQU $11E2           ; スタブ用: FD 論理セクタ (word)
 LD_DEST EQU $11E4           ; スタブ用: 格納先 (word)
@@ -85,6 +88,7 @@ STARTX:
     LD ($E003),A
     LD A,$06                ; BSR: PC3=0 → CMT モータ OFF
     LD ($E003),A
+    CALL CmtIdleOff         ; WDATA(PC1)=0, モータ(PC3)=0 を確実に維持
     ; --- 8253 PIT: ch0 モード3 / ch1 モード2 / ch2 モード0 (OUT2=Low 維持), カウント 0 ---
     LD A,$36
     LD ($E007),A
@@ -142,6 +146,8 @@ SX_WK:
     LD ($1039),HL
     ; --- 終了スタブを RAM に配置 ---
     CALL TrampRestore
+    LD HL,$1200
+    LD (DMPPTR),HL
     ; --- 画面クリア + PCG クリア ---
     CALL CLS
     LD HL,PCGCLR_SRC
@@ -174,8 +180,7 @@ SX_QD:
     CALL QdBoot
     JP MENU
 SX_CMT:
-    LD A,$FF
-    LD (ERRCODE),A
+    CALL CmtBoot
     JP MENU
 SX_FD:
     CALL FdBoot
@@ -306,11 +311,17 @@ PutCh:
     RES 3,H
     INC HL
     LD (CURSOR),HL
+    PUSH DE
+    LD DE,$D3E8             ; 画面末尾 ($D000 + 40*25)
+    OR A
+    SBC HL,DE
+    POP DE
+    CALL NC,ScrollUp
     POP AF
     POP HL
     RET
 
-; ASCII → MZ 表示コード (FONT 実測に基づく)
+; ASCII → MZ 表示コード (FONT 実測 / ADCN_TBL 準拠)
 A2D:
     CP ' '
     JR Z,A2D_SP
@@ -366,6 +377,10 @@ A2D_SYM:
     JR Z,A2D_LT
     CP '>'
     JR Z,A2D_GT
+    CP '['
+    JR Z,A2D_LB
+    CP ']'
+    JR Z,A2D_RB
     CP '$'
     JR Z,A2D_DL
     CP '%'
@@ -386,12 +401,20 @@ A2D_MI:
 A2D_DOT:
     LD A,$2E
     RET
+
+; ---- 純正互換 QD ブート入口 ($EA0E) ----
+    DS $EA0E - $, $FF
+    ASSERT $ == $EA0E
+EXT_QDBOOT:
+    JP QdBootMenu
+
 A2D_SL:
     LD A,$2D
     RET
 A2D_CO:
     LD A,$4F
     RET
+
 A2D_EX:
     LD A,$61
     RET
@@ -399,7 +422,7 @@ A2D_AS:
     LD A,$6B
     RET
 A2D_PL:
-    LD A,$1B
+    LD A,$6A
     RET
 A2D_EQ:
     LD A,$2B
@@ -413,18 +436,17 @@ A2D_LP:
 A2D_RP:
     LD A,$69
     RET
-
-; ---- 純正互換 QD ブート入口 ($EA0E) ----
-    DS $EA0E - $, $FF
-    ASSERT $ == $EA0E
-EXT_QDBOOT:
-    JP QdBootMenu
-
 A2D_LT:
-    LD A,$41
+    LD A,$51
     RET
 A2D_GT:
-    LD A,$47
+    LD A,$57
+    RET
+A2D_LB:
+    LD A,$52
+    RET
+A2D_RB:
+    LD A,$54
     RET
 A2D_DL:
     LD A,$64
@@ -442,11 +464,12 @@ A2D_AM:
     LD A,$66
     RET
 A2D_AP:
-    LD A,$2F
+    LD A,$67
     RET
 
 ; 改行: カーソルを次の行頭へ
 NewLine:
+    PUSH AF
     PUSH HL
     PUSH DE
     PUSH BC
@@ -472,7 +495,13 @@ NL_NC:
     INC B
     JR NL_L
 NL_DONE:
-    INC B                   ; 次の行
+    INC B                   ; 次の行 (1-25)
+    LD A,B
+    CP 25
+    JR C,NL_LOC
+    CALL ScrollUp
+    JR NL_ATTR
+NL_LOC:
     LD HL,0
     LD DE,40
 NL_MUL:
@@ -481,13 +510,47 @@ NL_MUL:
     LD DE,$D000
     ADD HL,DE
     LD (CURSOR),HL
-    PUSH AF
+NL_ATTR:
     LD A,DEFATTR
     LD (CURATTR),A
-    POP AF
     POP BC
     POP DE
     POP HL
+    POP AF
+    RET
+
+; 1行上スクロール (24行分を1行上へコピーし最下行をクリア)
+ScrollUp:
+    PUSH AF
+    PUSH BC
+    PUSH DE
+    PUSH HL
+    LD HL,$D028
+    LD DE,$D000
+    LD BC,960
+    LDIR
+    LD HL,$D3C0
+    LD B,40
+SU_C1:
+    LD (HL),$00
+    INC HL
+    DJNZ SU_C1
+    LD HL,$D828
+    LD DE,$D800
+    LD BC,960
+    LDIR
+    LD HL,$DBC0
+    LD B,40
+SU_C2:
+    LD (HL),DEFATTR
+    INC HL
+    DJNZ SU_C2
+    LD HL,$D3C0
+    LD (CURSOR),HL
+    POP HL
+    POP DE
+    POP BC
+    POP AF
     RET
 
 ; 文字列出力: HL = ASCII 文字列 (0 終端, 13=改行, $10+attr=色変更)
@@ -661,8 +724,8 @@ MENU:
     JR Z,MENU_STS_OK
     CP $32
     JR Z,MENU_STS_NOM
-    CP $FF
-    JR Z,MENU_STS_CMT
+    CP 1
+    JR Z,MENU_STS_ABT
     LD HL,MSG_ERR
     CALL PrintStr
     LD A,(ERRCODE)
@@ -677,8 +740,8 @@ MENU_STS_NOM:
     LD HL,MSG_STS_NOM
     CALL PrintStr
     JR MENU_CLR_ERR
-MENU_STS_CMT:
-    LD HL,MSG_STS_CMT
+MENU_STS_ABT:
+    LD HL,MSG_STS_ABT
     CALL PrintStr
 MENU_CLR_ERR:
     XOR A
@@ -701,13 +764,12 @@ MENU_Q:
     CALL QdBoot
     JR MENU
 MENU_C:
-    LD A,$FF
-    LD (ERRCODE),A
+    CALL CmtBoot
     JR MENU
 
 ; ------------------------------------------------------------
 ; コマンドループ ($E804 の実体)
-; Phase 1 のコマンド: J ジャンプ / Q QDブート / F FDブート / D ダンプ
+; H/J/Q/QD/QF/QS/F/C/S/V/D/M/X
 ; ------------------------------------------------------------
 CMDLP:
     DI
@@ -726,41 +788,68 @@ CMDLP:
     LD A,(INBUF)
     OR A
     JR Z,CMDLP
+    CP 'H'
+    JP Z,CMD_H
     CP 'J'
     JR Z,CMD_J
     CP 'Q'
-    JR Z,CMD_Q
+    JR Z,CMD_Q_SW
     CP 'F'
     JR Z,CMD_F
+    CP 'C'
+    JR Z,CMD_C
+    CP 'S'
+    JP Z,CMD_S
+    CP 'V'
+    JP Z,CMD_V
     CP 'D'
     JR Z,CMD_D
+    CP 'M'
+    JP Z,CMD_M
+    CP 'X'
+    JP Z,MENU
     JR CMDLP
 CMD_J:
     CALL ParseHex
     JR C,CMDLP
     LD HL,(TMPW)
     JP (HL)
+CMD_Q_SW:
+    LD A,(INBUF+1)
+    CP 'D'
+    JP Z,CMD_QD
+    CP 'F'
+    JP Z,CMD_QF
+    CP 'S'
+    JP Z,CMD_QS
+    OR A
+    JR Z,CMD_Q
+    CP ' '
+    JR NZ,CMDLP
 CMD_Q:
     CALL QdBoot
     JR CMDLP
 CMD_F:
     CALL FdBoot
-    JR CMDLP
+    JP CMDLP
+CMD_C:
+    CALL CmtBoot
+    JP CMDLP
 CMD_D:
     CALL ParseHex
-    JR C,CMDLP
+    JR NC,CMD_D_GO
+    LD HL,(DMPPTR)
+    JR CMD_D_ST
+CMD_D_GO:
     LD HL,(TMPW)
-    LD B,8                  ; 8行 × 8バイト (40桁に収める)
+CMD_D_ST:
+    LD B,8                  ; 8行 × 8バイト HEX+ASCII
 CMD_D_L:
     PUSH BC
     PUSH HL
-    CALL NewLine
-    CALL PrintHex16
-    LD A,':'
-    CALL PutCh
-    LD A,' '
-    CALL PutCh
+    CALL PrintAddrColon
     POP HL
+    PUSH HL                 ; ASCII 列用に開始アドレスを再保存
     LD C,8
 CMD_D_B:
     LD A,(HL)
@@ -772,9 +861,25 @@ CMD_D_B:
     POP HL
     DEC C
     JR NZ,CMD_D_B
+    POP HL
+    LD C,8
+CMD_D_A:
+    LD A,(HL)
+    INC HL
+    CP ' '
+    JR C,CMD_D_DOT
+    CP $7F
+    JR C,CMD_D_CH
+CMD_D_DOT:
+    LD A,'.'
+CMD_D_CH:
+    CALL PutCh
+    DEC C
+    JR NZ,CMD_D_A
     POP BC
     DJNZ CMD_D_L
-    JR CMDLP
+    LD (DMPPTR),HL
+    JP CMDLP
 
 ; 1行入力: INBUF へ、エコー付き。CR で確定、BS で1字削除
 ReadLine:
@@ -813,9 +918,13 @@ RL_DONE:
     CALL NewLine
     RET
 
-; INBUF+1 から16進数を解析 → TMPW。数字が無ければ CF=1
+; INBUF から16進数を解析 → TMPW。数字が無ければ CF=1
+ParseHex0:
+    LD HL,INBUF
+    JR PH_GO
 ParseHex:
     LD HL,INBUF+1
+PH_GO:
     LD DE,0
     LD B,0                  ; 桁数
 PH_L:
@@ -886,17 +995,71 @@ QdBootMenu:
     CALL QdBoot
     JP MENU
 
+MSG_BANNER:
+    DB $10,$05," MZ-1500 OPEN MONITOR           VER 0.3 ",13,0
+MSG_MENU1:
+    DB " ",$10,$60,"BOOT MENU",$10,$50,"  -  SELECT DEVICE",13
+    DB " ",$10,$50,"--------------------------------------",13,13
+    DB " ",$10,$06," F ",$10,$70,"  FLOPPY DISK",13,13
+    DB " ",$10,$06," Q ",$10,$70,"  QUICK DISK",13,13
+    DB " ",$10,$06," C ",$10,$70,"  CASSETTE TAPE",13,13
+    DB " ",$10,$06," M ",$10,$70,"  SYSTEM MONITOR",13,13
+    DB " ",$10,$50,"--------------------------------------",13,0
+MSG_LOAD:
+    DB " ",$10,$50,"LOADING : ",$10,$60,0
+MSG_ERR:
+    DB " ",$10,$72," ERROR ",$10,$70," CODE ",$10,$60,0
+MSG_STS_OK:
+    DB " ",$10,$50,"STATUS : ",$10,$40,"READY",13,0
+MSG_STS_NOM:
+    DB " ",$10,$50,"STATUS : ",$10,$60,"NO BOOT MEDIA",13,0
+MSG_OK:
+    DB " OK",13,0
+
 ; ------------------------------------------------------------
 ; 純正互換 内部エントリピン留め領域 ($EF1D - $F31F)
+; 空きギャップへモニタ補助関数・メッセージ・QD書込みを配置
 ; ------------------------------------------------------------
     DS $EF1D - $, $FF
     ASSERT $ == $EF1D
     JP QbFromIbufeWrap      ; $EF1D: IBUFE ($10F0) 既読状態からロード＆実行
 
+CmtIdleOff_PLACEHOLDER EQU 0 ; relocated to $F8xx
+
+CMD_H:
+    LD HL,MSG_HELP
+    CALL PrintStr
+    JP CMDLP
+
+MSG_CMT_WAIT:
+    DB " ",$10,$50,"PLAY CMT  [SHIFT+BREAK]",13,0
+MSG_HELP:
+    DB " H J Q QD QF QS F C S V D M X",13,0
+MSG_NOFILE:
+    DB " 0 FILES",13,0
+
     DS $EF7A - $, $FF
     ASSERT $ == $EF7A
     OR A
     RET
+
+; ---- $EF7C-$EFB4 空き領域 (57B) ----
+PrintErrHex:
+    PUSH AF
+    LD HL,MSG_ERR
+    CALL PrintStr
+    POP AF
+    CALL PrintHex8
+    JP NewLine
+
+MSG_PR_NAME:
+    DB " NAME: ",0
+MSG_PR_ST:
+    DB " START: ",0
+MSG_PR_EN:
+    DB " END: ",0
+MSG_PR_EX:
+    DB " EXEC: ",0
 
     DS $EFB5 - $, $FF
     ASSERT $ == $EFB5
@@ -906,10 +1069,362 @@ QdBootMenu:
     LD (QDPB),A
     JP QDIO
 
+; ---- $EFC1-$F2BA 空き領域 (762B) ----
+; CMT ブート: IPL $0027 (LOAD1) + $002A (LOAD2) を使用
+CmtBoot:
+    CALL TrampRestore
+    LD HL,MSG_CMT_WAIT
+    CALL PrintStr
+    LD HL,IBUFE
+    LD BC,128
+    CALL $0027              ; LOAD1
+    JP C,CB_ERR
+    LD HL,(IBUFE+$12)       ; サイズ
+    LD A,H
+    OR L
+    JP Z,CB_BAD
+    LD (LD_SIZE),HL
+    LD HL,MSG_LOAD
+    CALL PrintStr
+    LD HL,IBUFE+1
+    CALL PrintName
+    CALL NewLine
+    LD HL,(IBUFE+$14)
+    LD (TMPW),HL            ; ロードアドレス
+    LD HL,(IBUFE+$16)
+    LD (LD_EXEC),HL         ; 実行アドレス
+    ; 直接ロード判定: TMPW >= $1200 かつ TMPW + LD_SIZE <= $D000
+    LD A,(TMPW+1)
+    CP $12
+    JR C,CB_STG
+    LD HL,(TMPW)
+    LD BC,(LD_SIZE)
+    ADD HL,BC
+    JR C,CB_STG
+    LD A,H
+    CP $D0
+    JR C,CB_DIR
+    JR NZ,CB_STG
+    LD A,L
+    OR A
+    JR NZ,CB_STG
+CB_DIR:
+    LD HL,(TMPW)
+    LD BC,(LD_SIZE)
+    CALL $002A              ; LOAD2 直接
+    JP C,CB_ERR
+    XOR A
+    LD (LD_FLG),A
+    JP QB_GO
+CB_STG:
+    ; ステージング判定: LD_SIZE <= $BE00 ($1200-$CFFF に収まるか)
+    LD HL,(LD_SIZE)
+    LD A,H
+    CP $BF
+    JP NC,CB_BAD
+    CP $BE
+    JR NZ,CB_STG_OK
+    LD A,L
+    OR A
+    JP NZ,CB_BAD
+CB_STG_OK:
+    LD HL,$1200
+    LD BC,(LD_SIZE)
+    CALL $002A              ; LOAD2 → $1200
+    JP C,CB_ERR
+    ; $0000 特例 (load=0 && exec=0)
+    LD HL,(TMPW)
+    LD A,H
+    OR L
+    JR NZ,CB_NORM
+    LD HL,(LD_EXEC)
+    LD A,H
+    OR L
+    JP Z,QB_PLAIN
+CB_NORM:
+    CALL CalcLdFlg
+    RRA
+    JR NC,CB_CP
+    OUT ($E0),A
+CB_CP:
+    LD HL,(TMPW)
+    LD BC,(LD_SIZE)
+    ADD HL,BC
+    JR C,CB_HI
+    LD A,H
+    CP $D0
+    JR C,CB_LO
+    JR NZ,CB_HI
+    LD A,L
+    OR A
+    JR Z,CB_LO
+CB_HI:
+    LD HL,$1200
+    LD DE,(TMPW)
+    LD BC,(LD_SIZE)
+    CALL TRAMP
+    JP QB_GO2
+CB_LO:
+    LD HL,$1200
+    LD DE,(TMPW)
+    LD BC,(LD_SIZE)
+    LDIR
+    JP QB_GO2
+CB_BAD:
+    LD A,2
+CB_ERR:
+    LD (ERRCODE),A
+    SCF
+    RET
+
+; ---- モニタ追加コマンド (QD / QS / S / V + メタ入力共通部) ----
+CMD_QD:
+    LD A,5
+    LD (QDPA),A
+    CALL QDIO
+    LD A,1
+    LD (QDPA),A
+    XOR A
+    LD (QDPB),A
+    CALL QDIO
+    JP C,CMD_DONE_ERR
+CQD_GO:
+    CALL NewLine
+    XOR A
+    LD (QB_PEND),A          ; ファイル数カウンタ
+CQD_L:
+    LD A,3
+    LD (QDPA),A
+    XOR A
+    LD (QDPB),A
+    LD HL,IBUFE
+    LD (QDPC),HL
+    CALL QDIO
+    JR C,CQD_END
+    LD A,(QB_PEND)
+    INC A
+    LD (QB_PEND),A
+    LD A,(IBUFE)
+    CALL PrintHex8
+    LD A,' '
+    CALL PutCh
+    LD HL,IBUFE+1
+    CALL PrintName
+    LD A,' '
+    CALL PutCh
+    LD HL,(IBUFE+$16)
+    CALL PrintHex16
+    LD A,' '
+    CALL PutCh
+    LD HL,(IBUFE+$14)
+    CALL PrintHex16
+    CALL NewLine
+    JR CQD_L
+CQD_END:
+    CP $28
+    JP NZ,CMD_DONE_ERR
+    LD A,(QB_PEND)
+    OR A
+    JP NZ,CMDLP
+    LD HL,MSG_NOFILE
+    CALL PrintStr
+    JP CMDLP
+
+; メタ情報対話入力: IBUFE を 0 初期化し NAME / START / END / EXEC を設定
+; 出力: TMPW/LD_ORG=START, LD_SIZE=SIZE, LD_EXEC=EXEC, IBUFE+$00=$01, +$01..+$11=$0D終端名前
+; 失敗(未入力/数値不正/END<START)で CF=1
+PromptFileMeta:
+    LD HL,IBUFE
+    LD B,128
+PFM_Z:
+    LD (HL),0
+    INC HL
+    DJNZ PFM_Z
+    LD A,$01
+    LD (IBUFE),A
+    LD HL,IBUFE+1
+    LD B,17
+PFM_CR:
+    LD (HL),$0D
+    INC HL
+    DJNZ PFM_CR
+    LD HL,MSG_PR_NAME
+    CALL PrintStr
+    CALL ReadLine
+    LD HL,INBUF
+    LD DE,IBUFE+1
+    LD B,16
+PFM_NM:
+    LD A,(HL)
+    OR A
+    JR Z,PFM_ST
+    LD (DE),A
+    INC HL
+    INC DE
+    DJNZ PFM_NM
+PFM_ST:
+    LD HL,MSG_PR_ST
+    CALL PrintStr
+    CALL ReadLine
+    CALL ParseHex0
+    RET C
+    LD HL,(TMPW)
+    LD (LD_ORG),HL
+    LD HL,MSG_PR_EN
+    CALL PrintStr
+    CALL ReadLine
+    CALL ParseHex0
+    RET C
+    LD HL,(TMPW)
+    LD DE,(LD_ORG)
+    OR A
+    SBC HL,DE
+    RET C                   ; END < START
+    INC HL
+    LD A,H
+    OR L
+    JR NZ,PFM_SZ
+    SCF
+    RET
+PFM_SZ:
+    LD (LD_SIZE),HL
+    LD HL,MSG_PR_EX
+    CALL PrintStr
+    CALL ReadLine
+    CALL ParseHex0
+    RET C
+    LD HL,(TMPW)
+    LD (LD_EXEC),HL
+    OR A
+    RET
+
+CMD_QS:
+    CALL PromptFileMeta
+    JP C,CMDLP
+    LD HL,(LD_SIZE)
+    LD (IBUFE+$14),HL
+    LD HL,(LD_ORG)
+    LD (IBUFE+$16),HL
+    LD HL,(LD_EXEC)
+    LD (IBUFE+$18),HL
+    LD A,4
+    LD (QDPA),A
+    LD (QDPB),A
+    LD HL,IBUFE
+    LD (QDPC),HL
+    LD HL,(LD_ORG)
+    LD (QDPG),HL
+    LD HL,(LD_SIZE)
+    LD (QDPI),HL
+    CALL QDIO
+    JR C,CMD_DONE_ERR
+    JR CMD_DONE_OK
+
+CMD_S:
+    CALL PromptFileMeta
+    JP C,CMDLP
+    LD HL,(LD_SIZE)
+    LD (IBUFE+$12),HL
+    LD HL,(LD_ORG)
+    LD (IBUFE+$14),HL
+    LD HL,(LD_EXEC)
+    LD (IBUFE+$16),HL
+    LD HL,MSG_REC
+    CALL PrintStr
+    LD HL,IBUFE
+    LD BC,128
+    CALL $0021              ; SAVE1
+    JR C,CSV_ERR
+    LD HL,(LD_ORG)
+    LD BC,(LD_SIZE)
+    CALL $0024              ; SAVE2
+    JR C,CSV_ERR
+    JR CMD_DONE_OK
+
+CMD_V:
+    LD HL,MSG_CMT_WAIT
+    CALL PrintStr
+    LD HL,IBUFE
+    LD BC,128
+    CALL $0027              ; LOAD1
+    JR C,CSV_ERR
+    LD HL,MSG_LOAD
+    CALL PrintStr
+    LD HL,IBUFE+1
+    CALL PrintName
+    CALL NewLine
+    LD HL,(IBUFE+$14)
+    LD BC,(IBUFE+$12)
+    CALL $002D              ; VRFY
+    JR C,CSV_ERR
+    JR CMD_DONE_OK
+CSV_ERR:
+    CP 1
+    JR NZ,CMD_DONE_ERR
+    LD HL,MSG_STS_ABT
+    CALL PrintStr
+    JP CMDLP
+CMD_DONE_ERR:
+    CALL PrintErrHex
+    JP CMDLP
+CMD_DONE_OK:
+    LD HL,MSG_OK
+    CALL PrintStr
+    JP CMDLP
+
+CMD_QF:
+    LD HL,MSG_FMT_ASK
+    CALL PrintStr
+    CALL GetKey
+    CALL PutCh
+    CALL NewLine
+    CP 'Y'
+    JP NZ,CMDLP
+    LD A,2
+    LD (QDPA),A
+    CALL QDIO
+    JR C,CMD_DONE_ERR
+    JR CMD_DONE_OK
+
+CMD_M:
+    CALL ParseHex
+    JP C,CMDLP
+    LD HL,(TMPW)
+CM_L:
+    CALL PrintAddrColon
+    LD A,(HL)
+    CALL PrintHex8
+    LD A,' '
+    CALL PutCh
+    PUSH HL
+    CALL ReadLine
+    POP HL
+    LD A,(INBUF)
+    OR A
+    JR Z,CM_NXT
+    CP '.'
+    JP Z,CMDLP
+    PUSH HL
+    CALL ParseHex0
+    POP HL
+    JR C,CM_L
+    LD A,(TMPW)
+    LD (HL),A
+CM_NXT:
+    INC HL
+    JR CM_L
+
     DS $F2BB - $, $FF
     ASSERT $ == $F2BB
     LD (ERRCODE),A
     JP MENU
+
+MSG_STS_ABT:
+    DB " ",$10,$50,"STATUS : ",$10,$60,"CMT ABORTED",13,0
+MSG_REC:
+    DB " SAVING CMT...",13,0
+MSG_FMT_ASK:
+    DB " FORMAT QD: (Y/N) ",0
 
     DS $F318 - $, $FF
     ASSERT $ == $F318
@@ -981,6 +1496,7 @@ QbFromIbufe:
     CALL QdLoadData
     JP C,QB_FAIL
     ; サイズが大きくステージングが $D000 を跨いだ場合は ZGO 経由
+QB_STG0:
     LD HL,(LD_SIZE)
     LD A,H
     CP $BF
@@ -1007,20 +1523,7 @@ QB_ZGO:
     LD BC,(LD_SIZE)
     JP ZGO                  ; RAM スタブ: E1 → LDIR → JP $0000
 QB_NORM:
-    ; 実行アドレス < $1000 またはロード先 < $1000 なら E0 を適用する
-    LD HL,(LD_EXEC)
-    LD A,H
-    CP $10
-    JR C,QB_E0_YES
-    LD HL,(TMPW)
-    LD A,H
-    CP $10
-    LD A,$00
-    JR NC,QB_NF
-QB_E0_YES:
-    LD A,$01
-QB_NF:
-    LD (LD_FLG),A
+    CALL CalcLdFlg
     LD HL,(TMPW)            ; ロードアドレス < $1000 ならロード前にも RAM 切替
     LD A,H
     CP $10
@@ -1030,6 +1533,22 @@ QB_NOLO:
     CALL QdLoadData
     JR C,QB_FAIL
     JR QB_GO
+; ロード先 (TMPW) または実行先 (LD_EXEC) < $1000 なら LD_FLG=1、さもなければ 0
+CalcLdFlg:
+    LD HL,(LD_EXEC)
+    LD A,H
+    CP $10
+    JR C,CLF_Y
+    LD HL,(TMPW)
+    LD A,H
+    CP $10
+    LD A,$00
+    JR NC,CLF_S
+CLF_Y:
+    LD A,$01
+CLF_S:
+    LD (LD_FLG),A
+    RET
 QbFromIbufeWrap:
     CALL TrampRestore
     CALL QbFromIbufe
@@ -1100,6 +1619,9 @@ QdLoadData:
     ; HDPT 番目のブロックまで先頭から読み捨てる (HDPT=1 なら情報ブロック 0 のみ捨てる)
     LD A,(HDPT)
     LD (QR_TGT),A
+    LD HL,QW_CNT
+    CP (HL)
+    JP NC,QLD_NF
     XOR A
     LD (QR_IDX),A
 QLD_SKP_L:
@@ -1107,11 +1629,7 @@ QLD_SKP_L:
     LD HL,QR_TGT
     CP (HL)
     JR NC,QLD_HDR           ; QR_IDX >= HDPT → 次のブロックが本体
-    LD HL,$FFFF
-    LD (QDST),HL
-    LD HL,64
-    LD (QMAX),HL
-    CALL QdRdBlock
+    CALL QdSkipBlk
     JP C,QLD_ERR
     LD HL,QR_IDX
     INC (HL)
@@ -1357,14 +1875,7 @@ FB_SPIN:
     LD HL,$1200             ; ステージング先
     JR FB_LOOP
 FB_NORM:
-    LD HL,(LD_EXEC)
-    LD A,H
-    CP $10
-    LD A,$00
-    JR NC,FB_NF
-    LD A,$01
-FB_NF:
-    LD (LD_FLG),A
+    CALL CalcLdFlg
     LD HL,(TMPW)
 FB_LOOP:
     LD (LD_DEST),HL
@@ -1460,48 +1971,11 @@ FB_DONE:
     ; モータ OFF
     LD A,$04
     OUT ($DC),A
-    ; $0000 特例の仕上げ
+    ; $0000 特例 / 通常終了は QdBoot と共通経路へ
     LD A,(LD_FLG)
     AND $02
-    JR Z,FB_FIN
-    ; ステージングが $D000 を跨いだ場合は ZGO 経由 (QD と同じ判定)
-    LD HL,(LD_SIZE)
-    LD A,H
-    CP $BF
-    JR NC,FB_ZGO
-    CP $BE
-    JR NZ,FB_PLAIN
-    LD A,L
-    OR A
-    JR NZ,FB_ZGO
-FB_PLAIN:
-    LD A,0
-    OUT ($E0),A
-    LD HL,$1200
-    LD DE,$0000
-    LD BC,(LD_SIZE)
-    LDIR
-    JP $0000
-FB_ZGO:
-    LD A,0
-    OUT ($E0),A
-    LD HL,$1200
-    LD DE,$0000
-    LD BC,(LD_SIZE)
-    JP ZGO                  ; RAM スタブ: E1 → LDIR → JP $0000
-FB_FIN:
-    LD A,(LD_FLG)
-    RRA                     ; bit0 → CF
-    JR NC,FB_FIN2
-    OUT ($E0),A
-FB_FIN2:
-    LD HL,(LD_EXEC)
-    LD A,H
-    CP $D0
-    JR NC,FB_FIN3           ; 実行先が高域 RAM → JMPGO で E1 切替
-    JP (HL)                 ; 低域: 高域=VRAM/EXT の現マッピングのまま実行
-FB_FIN3:
-    JP JMPGO
+    JP NZ,QB_STG0
+    JP QB_GO
 FB_NODISK:
     LD A,$32
     JR FB_FAIL
@@ -1533,12 +2007,7 @@ FdReadLsec:
     AND $0F
     INC A
     LD C,A                  ; C = セクタ番号 R
-    ; 論理トラック = LSEC >> 4
-    LD A,H
-    LD H,L
-    LD L,A                  ; 一旦 HL をずらす準備 (下で SRL 連鎖)
-    ; HL = LSEC を 4 回右シフト
-    LD HL,(LD_LSEC)
+    ; HL = LSEC を 4 回右シフト → 論理トラック
     SRL H
     RR L
     SRL H
@@ -1659,28 +2128,22 @@ TrampRestore:
     RET
 
 ; ------------------------------------------------------------
-; メッセージ文字列 (独自文言)
+; 追加モニタコマンド M & 補助文字列
 ; ------------------------------------------------------------
-MSG_BANNER:
-    DB $10,$05," MZ-1500 OPEN MONITOR           VER 0.3 ",13,0
-MSG_MENU1:
-    DB " ",$10,$60,"BOOT MENU",$10,$50,"  -  SELECT DEVICE",13
-    DB " ",$10,$50,"--------------------------------------",13,13
-    DB " ",$10,$06," F ",$10,$70,"  FLOPPY DISK",13,13
-    DB " ",$10,$06," Q ",$10,$70,"  QUICK DISK",13,13
-    DB " ",$10,$06," C ",$10,$70,"  CASSETTE TAPE",13,13
-    DB " ",$10,$06," M ",$10,$70,"  SYSTEM MONITOR",13,13
-    DB " ",$10,$50,"--------------------------------------",13,0
-MSG_LOAD:
-    DB " ",$10,$50,"LOADING : ",$10,$60,0
-MSG_ERR:
-    DB " ",$10,$72," ERROR ",$10,$70," CODE ",$10,$60,0
-MSG_STS_OK:
-    DB " ",$10,$50,"STATUS : ",$10,$40,"READY",13,0
-MSG_STS_NOM:
-    DB " ",$10,$50,"STATUS : ",$10,$60,"NO BOOT MEDIA",13,0
-MSG_STS_CMT:
-    DB " ",$10,$50,"STATUS : ",$10,$60,"CMT BOOT NOT SUPPORTED",13,0
+CmtIdleOff:
+    LD A,$02                ; BSR: PC1=0 (WDATA Low)
+    LD ($E003),A
+    LD A,$06                ; BSR: PC3=0 (モータ OFF)
+    LD ($E003),A
+    RET
+
+PrintAddrColon:
+    CALL NewLine
+    CALL PrintHex16
+    LD A,':'
+    CALL PutCh
+    LD A,' '
+    JP PutCh
 
 ; ------------------------------------------------------------
 ; RAM トランポリン (STUB=$1040 へコピーして使う小さなコード群。
@@ -1705,12 +2168,309 @@ TRAMP_END:
 TRAMP_LEN EQU TRAMP_END - TRAMP_SRC
 
 ; ============================================================
+; QD 書込み下位ルーチン群 ($F9B1-$FA00 隙間 + $F2BB-$F318 等を使用)
+; ============================================================
+; Break パルス発行 (WR5=$FA → wait → WR5=$EA)
+QdWriteByte:
+    PUSH HL
+    PUSH AF
+    LD HL,30000
+QWB_L:
+    IN A,($F6)
+    AND $04                 ; RR0 bit2: TX Empty
+    JR NZ,QWB_GO
+    DEC HL
+    LD A,H
+    OR L
+    JR NZ,QWB_L
+    POP AF
+    POP HL
+    LD A,$28
+    SCF
+    RET
+QWB_GO:
+    POP AF
+    OUT ($F4),A
+    POP HL
+    OR A
+    RET
+
+QdBreakPulse:
+    LD A,$05
+    OUT ($F6),A
+    LD A,$FA
+    OUT ($F6),A
+    LD BC,8
+    CALL DELAY
+    LD A,$05
+    OUT ($F6),A
+    LD A,$EA
+    OUT ($F6),A
+    RET
+
+; WR5 RTS=High (読み取りモード/書込み停止)
+QdWr5RtsHi:
+    LD A,$05
+    OUT ($F6),A
+    LD A,$08
+    OUT ($F6),A
+    RET
+
+; TX 完了待ち + Break パルス (DataBreak 生成 + WriteCrc 確定)
+QdFlushBreak:
+    PUSH HL
+    LD HL,30000
+QFB_L:
+    LD A,$01
+    OUT ($F6),A             ; Ch.A RR1 選択
+    IN A,($F6)
+    BIT 0,A                 ; All Sent?
+    JR NZ,QFB_GO
+    DEC HL
+    LD A,H
+    OR L
+    JR NZ,QFB_L
+QFB_GO:
+    POP HL
+    LD BC,18                ; 1バイトシフト完了 (>282T)
+    CALL DELAY
+    JR QdBreakPulse
+
+; 書込みゲートON + 先頭/現在 Break から開始
+QdWriteEnter:
+    LD A,$05
+    OUT ($F6),A
+    LD A,$EA                ; WR5: TX有効, RTS=Low (wrga=0)
+    OUT ($F6),A
+    JR QdBreakPulse
+
+; ブロック書込み: A=フラグ, HL=ペイロード先頭, BC=ペイロード長
+; $D000 以上は FDSEC ($C000) へ 256B 以下で中継 (TRAMP) する
+QdWriteBlock:
+    PUSH HL
+    LD E,A                  ; E = フラグ (QdWriteByte は DE 保存)
+    LD A,$A5
+    CALL QdWriteByte
+    JR C,QWBK_POPERR
+    LD A,E
+    CALL QdWriteByte
+    JR C,QWBK_POPERR
+    LD A,C
+    CALL QdWriteByte
+    JR C,QWBK_POPERR
+    LD A,B
+    CALL QdWriteByte
+    JR C,QWBK_POPERR
+    POP HL
+QWBK_LP:
+    LD A,B
+    OR C
+    JP Z,QdFlushBreak
+    LD A,H
+    CP $D0
+    JR NC,QWBK_HI
+    LD A,(HL)
+    CALL QdWriteByte
+    RET C
+    INC HL
+    DEC BC
+    JR QWBK_LP
+QWBK_HI:
+    ; n = min(BC, 256) を FDSEC 経由で送出
+    LD A,B
+    OR A
+    JR Z,QWBK_H1
+    PUSH BC                 ; 残り > 255 → 256B チャンク
+    LD BC,256
+    JR QWBK_H2
+QWBK_H1:
+    PUSH BC                 ; 残り = C (<256)
+QWBK_H2:
+    PUSH BC
+    LD DE,FDSEC
+    CALL TRAMP              ; HL 進み、DE=FDSEC+n
+    POP BC
+    PUSH HL                 ; 次ソースアドレス
+    LD HL,FDSEC
+QWBK_HS:
+    LD A,(HL)
+    CALL QdWriteByte
+    JR C,QWBK_HPOP
+    INC HL
+    DEC BC
+    LD A,B
+    OR C
+    JR NZ,QWBK_HS
+    POP HL
+    POP BC                  ; 元の残り
+    LD A,B
+    OR A
+    JR Z,QWBK_Z             ; <256 だったので残り 0
+    DEC B                   ; 残り -= 256
+    JR QWBK_LP
+QWBK_Z:
+    LD BC,0
+    JR QWBK_LP
+QWBK_HPOP:
+    POP HL
+    POP BC
+    RET
+QWBK_POPERR:
+    POP HL
+    RET
+
+; ---- cmd02: Format ----
+QIO_FMT:
+    LD A,1
+    CALL QdChkRdy
+    JP C,QIO_ERR
+    CALL QdMotorOn
+    CALL QdWriteEnter
+    LD A,$A5
+    CALL QdWriteByte
+    JP C,QR_ERRM
+    XOR A                   ; ブロック数 = 0
+    CALL QdWriteByte
+    JP C,QR_ERRM
+    CALL QdFlushBreak
+    CALL QdWr5RtsHi
+    CALL QdMotorOff
+    XOR A
+    LD (HDPT),A
+    JP QIO_OK
+
+; ---- cmd04: Write (QDPB: 1=情報のみ, 2=データのみ, 4=情報+データ) ----
+QIO_WR:
+    LD A,1
+    CALL QdChkRdy
+    JP C,QIO_ERR
+    LD A,(QDPB)
+    CP 1
+    JR Z,QWR_GO
+    CP 2
+    JR Z,QWR_GO
+    CP 4
+    JR Z,QWR_GO
+    LD A,$29
+    JP QIO_ERR
+QWR_GO:
+    CALL TrampRestore
+    CALL QdMotorOn
+    CALL QdRdBlkFile
+    JP C,QR_ERRM
+    LD A,(QW_CNT)
+    LD B,A
+    OR A
+    JR Z,QWR_ATEND
+QWR_SKP:
+    PUSH BC
+    CALL QdSkipBlk
+    POP BC
+    JP C,QR_ERRM
+    DJNZ QWR_SKP
+QWR_ATEND:
+    LD BC,45                ; 末尾 sync ($16,$16) を SIO に吐き出させ DataBreak 上へ
+    CALL DELAY
+    CALL QdWriteEnter
+    LD C,0                  ; 追加ブロック数
+    LD A,(QDPB)
+    CP 2
+    JR Z,QWR_DONLY
+    ; 情報ブロック書込み (64B from QDPC)
+    LD HL,(QDPC)
+    LD A,(HL)
+    CP 3
+    LD A,0
+    JR NZ,QWR_IFL
+    LD A,2
+QWR_IFL:
+    PUSH BC
+    LD BC,64
+    CALL QdWriteBlock
+    POP BC
+    JP C,QR_ERRM
+    INC C
+    LD A,(QDPB)
+    CP 1
+    JR Z,QWR_UPD
+    ; QDPB=4: 続けてデータブロック (QDPG, QDPI)
+    LD HL,(QDPG)
+    PUSH BC
+    LD BC,(QDPI)
+    LD A,5
+    CALL QdWriteBlock
+    POP BC
+    JP C,QR_ERRM
+    INC C
+    JR QWR_UPD
+QWR_DONLY:
+    ; QDPB=2: データブロック (QDPC, QDPE)
+    LD HL,(QDPC)
+    PUSH BC
+    LD BC,(QDPE)
+    LD A,5
+    CALL QdWriteBlock
+    POP BC
+    JP C,QR_ERRM
+    INC C
+QWR_UPD:
+    LD A,(QW_CNT)
+    ADD A,C
+    LD (QW_CNT),A
+    CALL QdWr5RtsHi
+    CALL QdMotorOff
+    ; 先頭へ戻し Block File (Buffer[0..9]) のブロック数を更新
+    CALL QdMotorOn
+    CALL QdWriteEnter
+    LD A,$A5
+    CALL QdWriteByte
+    JP C,QR_ERRM
+    LD A,(QW_CNT)
+    CALL QdWriteByte
+    JP C,QR_ERRM
+    CALL QdFlushBreak
+    CALL QdWr5RtsHi
+    CALL QdMotorOff
+    JP QIO_OK
+
+QdSioInit:
+    LD A,$18
+    OUT ($F6),A             ; Ch.A チャネルリセット
+    LD A,$18
+    OUT ($F7),A             ; Ch.B チャネルリセット
+    LD A,$04                ; Ch.A WR4 選択
+    OUT ($F6),A
+    LD A,$10                ; WR4: BISYNC, x1 クロック
+    OUT ($F6),A
+    LD A,$06                ; Ch.A WR6 選択
+    OUT ($F6),A
+    LD A,$16                ; WR6: シンク文字 1 = $16
+    OUT ($F6),A
+    LD A,$07                ; Ch.A WR7 選択
+    OUT ($F6),A
+    LD A,$16                ; WR7: シンク文字 2 = $16
+    OUT ($F6),A
+    LD A,$05                ; Ch.A WR5 選択
+    OUT ($F6),A
+    LD A,$08                ; WR5: TX 有効, RTS=High (読み取りモード)
+    OUT ($F6),A
+    LD A,$03                ; Ch.A WR3 選択
+    OUT ($F6),A
+    LD A,$C0                ; WR3: 8bit 受信, 受信無効 (ハントは読む直前)
+    OUT ($F6),A
+    LD A,$05                ; Ch.B WR5 選択
+    OUT ($F7),A
+    XOR A                   ; WR5: DTR=High (モータ OFF)
+    OUT ($F7),A
+    RET
+
+; ============================================================
 ; QDIO ($FA00) — QDTBL ($1130) 経由の QD 入出力 (KB 02 §5.3)
 ;   戻り値: 成功 CF=0 / 失敗 CF=1, A=エラーコード
-;   実装: 01 Ready確認, 03 Read (情報/データ), 05 HDPTクリア, 06 モータOFF
-;   スタブ: 02 Format, 04 Write → エラー $29 を返す
+;   実装: 01 Ready確認, 02 Format, 03 Read, 04 Write, 05 HDPTクリア, 06 モータOFF
 ; ============================================================
     DS ($FA00 - $), $FF
+    ASSERT $ == $FA00
 
 QDIO:
     PUSH BC
@@ -1719,13 +2479,17 @@ QDIO:
     LD A,(QDPA)
     CP 1
     JR Z,QIO_RDY
+    CP 2
+    JP Z,QIO_FMT
     CP 3
     JR Z,QIO_READ
+    CP 4
+    JP Z,QIO_WR
     CP 5
     JR Z,QIO_HDCLR
     CP 6
     JR Z,QIO_MOFF
-    LD A,$29                ; 未実装コマンド (02/04 を含む)
+    LD A,$29
     JR QIO_ERR
 QIO_HDCLR:
     XOR A
@@ -1746,21 +2510,38 @@ QIO_RET:
 
 ; ---- cmd01: Ready 確認 (QDPB=0: Ready のみ / ≠0: 書込み保護も) ----
 QIO_RDY:
-    CALL QdSioInit
-    IN A,($F6)              ; Ch.A RR0
-    BIT 3,A                 ; bit3=1 でディスク挿入 (エミュレータ仕様)
-    JR Z,QIO_NRDY
     LD A,(QDPB)
-    OR A
-    JR Z,QIO_OK
-    IN A,($F6)
-    BIT 5,A                 ; bit5=1 で書込み可
-    JR NZ,QIO_OK
-    LD A,$2E                ; 書込み保護
-    JR QIO_ERR
+    CALL QdChkRdy
+    JR C,QIO_ERR
+    JR QIO_OK
 QIO_NRDY:
     LD A,$32                ; Not ready
     JR QIO_ERR
+
+; 挿入/書込チェック (A != 0 で書込保護も検査) → CF=1 で A=$32/$2E
+QdChkRdy:
+    PUSH AF
+    CALL QdSioInit
+    IN A,($F6)
+    BIT 3,A
+    JR NZ,QCR_INS
+    POP AF
+    LD A,$32
+    SCF
+    RET
+QCR_INS:
+    POP AF
+    OR A
+    RET Z
+    IN A,($F6)
+    BIT 5,A
+    JR NZ,QCR_OK
+    LD A,$2E
+    SCF
+    RET
+QCR_OK:
+    OR A
+    RET
 
 ; ---- cmd03: Read ----
 QIO_READ:
@@ -1774,6 +2555,9 @@ QIO_READ:
     JR C,QR_ERRM
     LD A,(HDPT)
     LD (QR_TGT),A
+    LD HL,QW_CNT
+    CP (HL)
+    JP NC,QR_NFND
     XOR A
     LD (QR_IDX),A
 QR_I_L:
@@ -1968,39 +2752,6 @@ QR_TO2:
 ; ============================================================
 ; QD 低レベルルーチン (SIO Ch.A = データ, Ch.B = ドライブ制御)
 ; ============================================================
-
-; SIO 初期化 (QD 用 BISYNC 設定)
-QdSioInit:
-    LD A,$18
-    OUT ($F6),A             ; Ch.A チャネルリセット
-    LD A,$18
-    OUT ($F7),A             ; Ch.B チャネルリセット
-    LD A,$04                ; Ch.A WR4 選択
-    OUT ($F6),A
-    LD A,$10                ; WR4: BISYNC, x1 クロック
-    OUT ($F6),A
-    LD A,$06                ; Ch.A WR6 選択
-    OUT ($F6),A
-    LD A,$16                ; WR6: シンク文字 1 = $16
-    OUT ($F6),A
-    LD A,$07                ; Ch.A WR7 選択
-    OUT ($F6),A
-    LD A,$16                ; WR7: シンク文字 2 = $16
-    OUT ($F6),A
-    LD A,$05                ; Ch.A WR5 選択
-    OUT ($F6),A
-    LD A,$08                ; WR5: TX 有効, RTS=High (読み取りモード)
-    OUT ($F6),A
-    LD A,$03                ; Ch.A WR3 選択
-    OUT ($F6),A
-    LD A,$C0                ; WR3: 8bit 受信, 受信無効 (ハントは読む直前)
-    OUT ($F6),A
-    LD A,$05                ; Ch.B WR5 選択
-    OUT ($F7),A
-    XOR A                   ; WR5: DTR=High (モータ OFF)
-    OUT ($F7),A
-    RET
-
 ; モータ ON + 必ず先頭へリストアさせる。
 ; ドライブの仕様: モータ継続中に DTR を落とすだけだと現在位置から
 ; 再開 (resume) してしまう。RTS-A を Low (書込みゲート側) にした
@@ -2177,8 +2928,6 @@ QCC_OK:
     RET
 QCC_BAD:
     LD A,$29                ; CRC エラー
-    SCF
-    RET
     SCF
     RET
 

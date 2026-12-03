@@ -46,8 +46,8 @@ MZ-1500 のモニタは2枚のROM（＋フォントROM）で構成されます�
 - **フェーズ2（第1モニタ／基本エントリ）完了・独立レビュー合格**
   公開サブルーチン全エントリ（表示・キー入力・CMT セーブ/ロード・音楽ほか）とユーティリティ群が 4 KB に収まった。CMT の長ブロック検証も完了。
 - **フェーズ3 完了（5Z001 BASIC・市販ソフト互換・CMTブート・モニタ拡充）**
-  - `5Z001 BASIC`（`DIR`, `LOAD`, `LIST`, `RUN`, `SAVE`）、`mzbasic`、`MARIO BROS. Special`、`PAC-MAN`、`GALAGA`、`ROPOKO`（FD/QD/CMT）、`迷宮への扉`（A→B交換）、`DARK STORM`（A→B交換）の起動・動作を確認。
-  - EXT モニタに CMT ブート（`C`）・25行スクロール・`D [ADDR]`（HEX+ASCII ダンプ）・`M <ADDR>`（メモリ編集）・`H`（ヘルプ）・`X`（メニュー復帰）を実装。
+  - `5Z001 BASIC`（`INIT`, `DIR`, `LOAD`, `LIST`, `RUN`, `SAVE`）、`mzbasic`、`MARIO BROS. Special`、`PAC-MAN`、`GALAGA`、`ROPOKO`（FD/QD/CMT）、`迷宮への扉`（A→B交換）、`DARK STORM`（A→B交換）の起動・動作を確認。
+  - EXT モニタに `QDIO` 書き込み (`02` Format / `04` Write)、CMT ブート (`C`) / セーブ (`S`) / ベリファイ (`V`)、QD 操作 (`QD` / `QF` / `QS`)、25行スクロール、`D [ADDR]`（HEX+ASCII ダンプ）、`M <ADDR>`（メモリ編集）、`H`（ヘルプ）、`X`（メニュー復帰）を実装。
 - **フェーズ4 完了（クリーンルーム自作 CG フォント `phase4/FONT.ROM`）**
   - `phase4/gen_font.py` で英数字・記号・カタカナ・ひらがな・セミグラフィックを定義した 4 KB `FONT.ROM` を構築。純正 ROM を一切使わない完全自作 3-ROM セットでの動作を確認済み。
 
