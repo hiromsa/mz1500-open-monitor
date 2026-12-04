@@ -84,6 +84,8 @@
     clipboardGlyph: null, // Uint8Array(8)
     transparentPaste: false,
     wrapShift: false,
+    linkShared: true,
+    linkGraphics: true,
     showGrid: true,
     showCenterGuide: true,
     showGhost: false,
@@ -154,6 +156,16 @@
     $("statusMessage").textContent = msg;
   }
 
+  function isSharedCodeRange(code) {
+    if (code === 0x00 || (code >= 0x1b && code <= 0x7f)) return true;
+    if (state.linkGraphics && code >= 0xc0 && code <= 0xff) return true;
+    return false;
+  }
+
+  function isLinkedSharedCode(code) {
+    return state.linkShared && isSharedCodeRange(code);
+  }
+
   function updateDirtyFlag() {
     let changed = false;
     for (let i = 0; i < ROM_SIZE; i++) {
@@ -166,34 +178,48 @@
     $("dirtyBadge").classList.toggle("hidden", !changed);
   }
 
-  // Undo / Redo (whole glyph snapshot per operation for simplicity and reliability)
-  function pushUndo(page, code, prevBytes8, nextBytes8, desc) {
-    let same = true;
-    for (let i = 0; i < 8; i++) {
-      if (prevBytes8[i] !== nextBytes8[i]) {
-        same = false;
-        break;
+  // Undo / Redo (supports single glyph or linked P0/P1 batch snapshots)
+  function pushUndoBatch(changes, desc) {
+    const filtered = [];
+    for (const ch of changes) {
+      let same = true;
+      for (let i = 0; i < 8; i++) {
+        if (ch.before[i] !== ch.after[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (!same) {
+        filtered.push({
+          page: ch.page,
+          code: ch.code,
+          before: new Uint8Array(ch.before),
+          after: new Uint8Array(ch.after),
+        });
       }
     }
-    if (same) return;
-    state.undoStack.push({
-      page,
-      code,
-      before: new Uint8Array(prevBytes8),
-      after: new Uint8Array(nextBytes8),
-      desc,
-    });
+    if (filtered.length === 0) return;
+    state.undoStack.push({ changes: filtered, desc });
     if (state.undoStack.length > 300) state.undoStack.shift();
     state.redoStack.length = 0;
     updateUndoButtons();
   }
 
-  function applyGlyphSnapshot(page, code, bytes8) {
-    const off = glyphOffset(page, code);
-    for (let i = 0; i < 8; i++) state.selfRom[off + i] = bytes8[i];
-    state.selectedPage = page;
-    state.selectedCode = code;
-    syncPageUiIfNeeded();
+  function pushUndo(page, code, prevBytes8, nextBytes8, desc) {
+    pushUndoBatch([{ page, code, before: prevBytes8, after: nextBytes8 }], desc);
+  }
+
+  function applyUndoBatch(changes, useAfter) {
+    for (const ch of changes) {
+      const src = useAfter ? ch.after : ch.before;
+      const off = glyphOffset(ch.page, ch.code);
+      for (let i = 0; i < 8; i++) state.selfRom[off + i] = src[i];
+    }
+    if (changes.length > 0 && changes.length <= 2) {
+      state.selectedPage = changes[0].page;
+      state.selectedCode = changes[0].code;
+      syncPageUiIfNeeded();
+    }
     updateDirtyFlag();
     renderAll();
   }
@@ -203,7 +229,7 @@
     const entry = state.undoStack.pop();
     if (!entry) return;
     state.redoStack.push(entry);
-    applyGlyphSnapshot(entry.page, entry.code, entry.before);
+    applyUndoBatch(entry.changes, false);
     updateUndoButtons();
     setStatus(`元に戻しました: ${entry.desc || ""}`);
   }
@@ -213,7 +239,7 @@
     const entry = state.redoStack.pop();
     if (!entry) return;
     state.undoStack.push(entry);
-    applyGlyphSnapshot(entry.page, entry.code, entry.after);
+    applyUndoBatch(entry.changes, true);
     updateUndoButtons();
     setStatus(`やり直しました: ${entry.desc || ""}`);
   }
@@ -229,11 +255,47 @@
     const before = getGlyphBytes(state.selfRom, p, c);
     const next = new Uint8Array(before);
     fn(next);
+    const linked = isLinkedSharedCode(c);
+    const otherPage = p ^ 1;
+    const otherBefore = linked ? getGlyphBytes(state.selfRom, otherPage, c) : null;
+
     const off = glyphOffset(p, c);
     for (let i = 0; i < 8; i++) state.selfRom[off + i] = next[i];
-    pushUndo(p, c, before, next, desc);
+    const changes = [{ page: p, code: c, before, after: next }];
+    if (linked) {
+      const otherOff = glyphOffset(otherPage, c);
+      for (let i = 0; i < 8; i++) state.selfRom[otherOff + i] = next[i];
+      changes.push({ page: otherPage, code: c, before: otherBefore, after: next });
+    }
+    pushUndoBatch(changes, desc);
     updateDirtyFlag();
     renderAll();
+  }
+
+  function syncSharedPage0ToPage1() {
+    commitFloatingIfActive();
+    const changes = [];
+    for (let c = 0; c < GLYPHS_PER_PAGE; c++) {
+      if (!isSharedCodeRange(c)) continue;
+      const src = getGlyphBytes(state.selfRom, 0, c);
+      const dstBefore = getGlyphBytes(state.selfRom, 1, c);
+      let same = true;
+      for (let i = 0; i < 8; i++) {
+        if (src[i] !== dstBefore[i]) { same = false; break; }
+      }
+      if (same) continue;
+      const off1 = glyphOffset(1, c);
+      for (let i = 0; i < 8; i++) state.selfRom[off1 + i] = src[i];
+      changes.push({ page: 1, code: c, before: dstBefore, after: src });
+    }
+    if (changes.length === 0) {
+      setStatus("Page 0 と Page 1 の共通範囲はすでに一致しています");
+      return;
+    }
+    pushUndoBatch(changes, `P0→P1 共通同期 (${changes.length}文字)`);
+    updateDirtyFlag();
+    renderAll();
+    setStatus(`Page 0 → Page 1 共通範囲を同期しました (${changes.length}文字)`);
   }
 
   // Selection & Floating Paste helpers
@@ -278,7 +340,15 @@
     }
     const off = glyphOffset(p, c);
     for (let i = 0; i < 8; i++) state.selfRom[off + i] = next[i];
-    pushUndo(p, c, before, next, "範囲貼付/移動");
+    const changes = [{ page: p, code: c, before, after: next }];
+    if (isLinkedSharedCode(c)) {
+      const otherPage = p ^ 1;
+      const otherBefore = getGlyphBytes(state.selfRom, otherPage, c);
+      const otherOff = glyphOffset(otherPage, c);
+      for (let i = 0; i < 8; i++) state.selfRom[otherOff + i] = next[i];
+      changes.push({ page: otherPage, code: c, before: otherBefore, after: next });
+    }
+    pushUndoBatch(changes, "範囲貼付/移動");
     state.floatingPaste = null;
     updateDirtyFlag();
     renderAll();
@@ -356,7 +426,15 @@
       const fp = state.floatingPaste;
       const before = fp.baseBefore;
       const after = getGlyphBytes(state.selfRom, fp.page, fp.code);
-      pushUndo(fp.page, fp.code, before, after, "選択範囲を切り取り");
+      const changes = [{ page: fp.page, code: fp.code, before, after }];
+      if (isLinkedSharedCode(fp.code)) {
+        const op = fp.page ^ 1;
+        const oBefore = getGlyphBytes(state.selfRom, op, fp.code);
+        const oOff = glyphOffset(op, fp.code);
+        for (let i = 0; i < 8; i++) state.selfRom[oOff + i] = after[i];
+        changes.push({ page: op, code: fp.code, before: oBefore, after });
+      }
+      pushUndoBatch(changes, "選択範囲を切り取り");
       state.floatingPaste = null;
       state.selection = null;
       updateDirtyFlag();
@@ -407,7 +485,15 @@
     if (state.floatingPaste) {
       const fp = state.floatingPaste;
       const after = getGlyphBytes(state.selfRom, fp.page, fp.code);
-      pushUndo(fp.page, fp.code, fp.baseBefore, after, "選択範囲消去");
+      const changes = [{ page: fp.page, code: fp.code, before: fp.baseBefore, after }];
+      if (isLinkedSharedCode(fp.code)) {
+        const op = fp.page ^ 1;
+        const oBefore = getGlyphBytes(state.selfRom, op, fp.code);
+        const oOff = glyphOffset(op, fp.code);
+        for (let i = 0; i < 8; i++) state.selfRom[oOff + i] = after[i];
+        changes.push({ page: op, code: fp.code, before: oBefore, after });
+      }
+      pushUndoBatch(changes, "選択範囲消去");
       state.floatingPaste = null;
       state.selection = null;
       updateDirtyFlag();
@@ -723,6 +809,7 @@
     const hex = c.toString(16).toUpperCase().padStart(2, "0");
     const label = getGlyphLabel(p, c);
     $("currentGlyphBadge").textContent = `P${p} $${hex}${label ? ` [${label}]` : ""}`;
+    $("linkedGlyphBadge").classList.toggle("hidden", !isLinkedSharedCode(c));
 
     const selfBytes = getEffectiveSelfGlyphBytes();
     const refBytes = state.refRom ? getGlyphBytes(state.refRom, p, c) : null;
@@ -1104,6 +1191,8 @@
           showDiffPixel: state.showDiffPixel,
           wrapShift: state.wrapShift,
           transparentPaste: state.transparentPaste,
+          linkShared: state.linkShared,
+          linkGraphics: state.linkGraphics,
           previewColor: state.previewColor,
           previewScale: state.previewScale,
         })
@@ -1124,6 +1213,8 @@
       if (typeof p.showDiffPixel === "boolean") state.showDiffPixel = p.showDiffPixel;
       if (typeof p.wrapShift === "boolean") state.wrapShift = p.wrapShift;
       if (typeof p.transparentPaste === "boolean") state.transparentPaste = p.transparentPaste;
+      if (typeof p.linkShared === "boolean") state.linkShared = p.linkShared;
+      if (typeof p.linkGraphics === "boolean") state.linkGraphics = p.linkGraphics;
       if (p.previewColor) state.previewColor = p.previewColor;
       if (p.previewScale) state.previewScale = Number(p.previewScale);
 
@@ -1135,6 +1226,9 @@
       $("diffPixelChk").checked = state.showDiffPixel;
       $("wrapShiftChk").checked = state.wrapShift;
       $("transparentPasteChk").checked = state.transparentPaste;
+      $("linkSharedChk").checked = state.linkShared;
+      $("linkGraphicsChk").checked = state.linkGraphics;
+      $("linkGraphicsChk").disabled = !state.linkShared;
       $("previewColorSelect").value = state.previewColor;
       $("previewScaleSelect").value = String(state.previewScale);
     } catch (_) {}
@@ -1280,6 +1374,18 @@
       savePreferences();
       renderOverviews();
     });
+    $("linkSharedChk").addEventListener("change", (e) => {
+      state.linkShared = e.target.checked;
+      $("linkGraphicsChk").disabled = !state.linkShared;
+      savePreferences();
+      renderEditorArea();
+    });
+    $("linkGraphicsChk").addEventListener("change", (e) => {
+      state.linkGraphics = e.target.checked;
+      savePreferences();
+      renderEditorArea();
+    });
+    $("syncP0ToP1Btn").addEventListener("click", syncSharedPage0ToPage1);
     $("prevDiffBtn").addEventListener("click", () => jumpDiff(-1));
     $("nextDiffBtn").addEventListener("click", () => jumpDiff(1));
 
@@ -1470,16 +1576,27 @@
       // Pen draw mode (left=1, right=0)
       const val = e.button === 2 ? 0 : 1;
       const before = getGlyphBytes(state.selfRom, p, c);
+      const linked = isLinkedSharedCode(c);
+      const otherPage = p ^ 1;
+      const otherBefore = linked ? getGlyphBytes(state.selfRom, otherPage, c) : null;
       state.dragState = {
         kind: "paint",
         val,
         page: p,
         code: c,
         before,
+        linked,
+        otherPage,
+        otherBefore,
       };
       const off = glyphOffset(p, c);
       const bytes8 = state.selfRom.subarray(off, off + 8);
       setPixelInBytes(bytes8, cell.x, cell.y, val);
+      if (linked) {
+        const otherOff = glyphOffset(otherPage, c);
+        const otherBytes8 = state.selfRom.subarray(otherOff, otherOff + 8);
+        setPixelInBytes(otherBytes8, cell.x, cell.y, val);
+      }
       renderAll();
     });
 
@@ -1504,6 +1621,11 @@
         const off = glyphOffset(state.dragState.page, state.dragState.code);
         const bytes8 = state.selfRom.subarray(off, off + 8);
         setPixelInBytes(bytes8, cell.x, cell.y, state.dragState.val);
+        if (state.dragState.linked) {
+          const otherOff = glyphOffset(state.dragState.otherPage, state.dragState.code);
+          const otherBytes8 = state.selfRom.subarray(otherOff, otherOff + 8);
+          setPixelInBytes(otherBytes8, cell.x, cell.y, state.dragState.val);
+        }
         renderAll();
       } else if (state.dragState.kind === "marquee") {
         state.selection = normalizeRect(state.dragState.startCell.x, state.dragState.startCell.y, cell.x, cell.y);
@@ -1526,9 +1648,15 @@
     window.addEventListener("mouseup", () => {
       if (!state.dragState) return;
       if (state.dragState.kind === "paint") {
-        const { page, code, before } = state.dragState;
+        const { page, code, before, linked, otherPage, otherBefore } = state.dragState;
         const after = getGlyphBytes(state.selfRom, page, code);
-        pushUndo(page, code, before, after, state.dragState.val ? "ドット描画" : "ドット消去");
+        const changes = [{ page, code, before, after }];
+        if (linked) {
+          const otherOff = glyphOffset(otherPage, code);
+          for (let i = 0; i < 8; i++) state.selfRom[otherOff + i] = after[i];
+          changes.push({ page: otherPage, code, before: otherBefore, after });
+        }
+        pushUndoBatch(changes, state.dragState.val ? "ドット描画" : "ドット消去");
         updateDirtyFlag();
         renderOverviews();
       }
