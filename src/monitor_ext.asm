@@ -367,6 +367,19 @@ A2D_TBL:
     DB ',', $2F, '?', $49, '@', $55, '^', $50, '_', $45, $5C, $59
     DB 0
 
+; 38文字の水平区切り線を出力
+PrintDashLine:
+    LD A,' '
+    CALL PutCh
+    LD A,$50
+    LD (CURATTR),A
+    LD B,38
+PDL_L:
+    LD A,'-'
+    CALL PutCh
+    DJNZ PDL_L
+    JP NewLine
+
 ; ---- 純正互換 QD ブート入口 ($EA0E) ----
     DS $EA0E - $, $FF
     ASSERT $ == $EA0E
@@ -717,6 +730,8 @@ CMDLP:
     JR Z,CMD_F
     CP 'C'
     JR Z,CMD_C
+    CP 'L'
+    JR Z,CMD_C
     CP 'E'
     JP Z,CMD_E_SW
     CP 'S'
@@ -746,7 +761,7 @@ CMD_Q_SW:
     OR A
     JR Z,CMD_Q
     CP ' '
-    JR NZ,CMDLP
+    JP NZ,CMDLP
 CMD_Q:
     CALL QdBoot
     JP CMDLP
@@ -933,17 +948,6 @@ MSG_MENU2:
     DB " ",$10,$06," Q ",$10,$70,"  QUICK DISK",13,13
     DB " ",$10,$06," C ",$10,$70,"  CASSETTE TAPE",13,13
     DB " ",$10,$06," M ",$10,$70,"  SYSTEM MONITOR",13,13,0
-PrintDashLine:
-    LD A,' '
-    CALL PutCh
-    LD A,$50
-    LD (CURATTR),A
-    LD B,38
-PDL_L:
-    LD A,'-'
-    CALL PutCh
-    DJNZ PDL_L
-    JP NewLine
 MSG_LOAD:
     DB " ",$10,$50,"LOADING : ",$10,$60,0
 MSG_ERR:
@@ -1052,7 +1056,7 @@ CMD_H:
 MSG_CMT_WAIT:
     DB " ",$10,$50,"PLAY CMT  [SHIFT+BREAK]",13,0
 MSG_HELP:
-    DB " H J Q QD QF QS F C S V EB ES D M X",13,0
+    DB " H J Q QD QF QS F C L S V EB ES D M X",13,0
 MSG_NOFILE:
     DB " 0 FILES",13,0
 

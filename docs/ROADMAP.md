@@ -36,7 +36,7 @@
 
 ## 3. 関連エミュレータ側（`mz1500_emulator_csharp`）の残件メモ
 
-- **実装済み**：QD 自動フラッシュ・ブランク作成・ライトプロテクト、CMT PWM→`.mzt` 録音デコーダ・GUI 連携、`.mzt` D&D 振分（`MztDropToTape` + `Shift` 反転）、`MZ-1R18` (64KB RAM ファイル)、`MZ-1R12` (32KB CMOS RAM＋永続化・UI)、FFmpeg MP4 録画、DPI スケーリング。
+- **実装済み**：QD 自動フラッシュ・ブランク作成・ライトプロテクト、CMT PWM→`.mzt` 録音デコーダ・GUI 連携、`.mzt` D&D 振分（`MztDropToTape` + `Shift` 反転）、`MZ-1E05` FD I/F 接続有効/無効切替（既定 OFF）、`MZ-1R18` (64KB RAM ファイル)、`MZ-1R12` (32KB CMOS RAM＋永続化・UI)、FFmpeg MP4 録画、DPI スケーリング。
 - **今後の拡張候補（任意・ハード必要時）**：
   - Joystick (`MZ-1X03`) エミュレーション接続（Settings 画面 UI・設定項目のみ先行配置済み）
   - Tape 専用コントロール／カウンタモーダル UI
