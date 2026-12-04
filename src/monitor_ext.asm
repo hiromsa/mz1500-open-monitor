@@ -937,7 +937,9 @@ QdBootMenu:
     JP MENU
 
 MSG_BANNER:
-    DB $10,$05," MZ-1500 OPEN MONITOR           VER 0.3 ",13,0
+    DB $10,$05
+    INCLUDE "version.inc"
+    DB 13,0
 MSG_MENU1:
     DB " ",$10,$60,"BOOT MENU",$10,$50,"  -  SELECT DEVICE",13,0
 MSG_MENU2:

@@ -14,8 +14,8 @@
      - QD モータのスピンアップ／ブレーク余裕度および 282T 周期での実機 SIO タイミング
      - CMT PWM パルス幅の閾値余裕度（実カセットデッキ／テープ録音のジッタ・歪み耐性）
      - FD（`MB8876`）多トラックシーク・スピンアップ待ち余裕度
-2. **CG フォント（[roms/FONT.ROM](../roms/FONT.ROM)）の適宜ブラッシュアップ**
-   - `5Z001 BASIC` やゲーム画面でのセミグラフィック／記号／かな細部の視認性を必要に応じて [tools/font_editor/](../tools/font_editor/) で調整。
+2. **CG フォント（`FONT.ROM`）のブラッシュアップ**
+   - `FONT.ROM` および Web フォントエディタは [hiromsa/mz1500-open-font](https://github.com/hiromsa/mz1500-open-font) 側で継続管理。
 
 ---
 

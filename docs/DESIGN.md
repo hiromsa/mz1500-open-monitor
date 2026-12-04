@@ -8,7 +8,7 @@ MZ-1500 互換モニタ ROM の設計まとめです。仕様の根拠資料は 
 
 - ゲーム等のソフトにとってモニタの主役は**起動時のロード（ブート）と公開エントリの互換契約**であり、ロード完了後は多くのソフトがハードウェアを直接制御する（C-BIOS 方式）。
 - 100% 再現よりも実ソフトの実用動作を優先し、非互換が見つかった場合はブラックボックス計測によって公開／事実上の固定契約を補う。
-- 検証は自作エミュレータ上で純正 ROM と自作 3-ROM セットを差し替え、VRAM・I/O・RAM 状態およびソフト動作を比較して行う。
+- 検証は自作エミュレータ上で純正 ROM と自作 ROM（`IPL.ROM` + `EXT.ROM` + [mz1500-open-font](https://github.com/hiromsa/mz1500-open-font) の `FONT.ROM`）を差し替え、VRAM・I/O・RAM 状態およびソフト動作を比較して行う。
 
 ---
 
@@ -18,7 +18,8 @@ MZ-1500 互換モニタ ROM の設計まとめです。仕様の根拠資料は 
 |---|---|---|---|---|
 | 第1モニタ（1Z-009B 相当） | `$0000–$0FFF`（4 KB） | [roms/IPL.ROM](../roms/IPL.ROM) | [src/monitor_ipl.asm](../src/monitor_ipl.asm) | コールドスタート入口、公開サブルーチン群、CMT、サウンド、5Z001 互換契約 |
 | 第2モニタ（9Z-502M 相当） | `$E800–$FFFF`（6 KB 窓） | [roms/EXT.ROM](../roms/EXT.ROM) | [src/monitor_ext.asm](../src/monitor_ext.asm) | ハード初期化、ブートチェーン、サブモニタ、QDIO、FD/CMOS/CMT ブート |
-| CG フォント | —（4 KB） | [roms/FONT.ROM](../roms/FONT.ROM) | [src/gen_font.py](../src/gen_font.py) | Page 0 (CG-I) / Page 1 (CG-II) 各 256 字の 8×8 ビットマップ |
+
+> CG フォント (`FONT.ROM`, 4 KB) は別リポジトリ [hiromsa/mz1500-open-font](https://github.com/hiromsa/mz1500-open-font) に分離しています。
 
 ---
 
@@ -78,7 +79,7 @@ MZ-1500 互換モニタ ROM の設計まとめです。仕様の根拠資料は 
 - `* ES`: CMT 読込済みプログラムを独自 32B ヘッダ（`"R12C&B"`, size/load/exec/name, 16bit 和）＋本体（`< $7FE1` バイト）として CMOS に書込。
 - `* EB` および自動ブート：`CmosBoot` でヘッダ・16bit 和を検証し、`$0000` 特例および `$D000+` を含め起動。
 
-### CMT（`* C` / `* S` / `* V`）
+### CMT（`* L` / `* S` / `* V`）
 - 情報ブロック 128B は実機仕様通り **size `$12` / load `$14` / exec `$16`**。
 - `* S` / `* V` で範囲が `$D000+` に触れる場合、`<= $1000` バイトまで `FDSEC ($C000)` へ `TRAMP` 中継して処理。
 

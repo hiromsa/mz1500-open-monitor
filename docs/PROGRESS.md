@@ -25,10 +25,11 @@
 
 ---
 
-## 4. クリーンルーム自作 CG フォント (`FONT.ROM`) & Web エディタ — 完了（2026-12-03〜12-05）
+## 4. クリーンルーム自作 CG フォント (`FONT.ROM`) & Web エディタ — 完了（2026-12-03〜12-05、`mz1500-open-font` へ分離）
 
-- [src/gen_font.py](../src/gen_font.py) により 4,096B の [roms/FONT.ROM](../roms/FONT.ROM)（CG-I / CG-II 計 512 文字）を完全自作し、**純正 ROM 一切不要の自作 3-ROM 構成** を確立。
-- [tools/font_editor/](../tools/font_editor/) に任意参照 ROM との左右比較・矩形選択・P0⇔P1 共通グリフ自動連動・`src/gen_font.py` 自動同期検証を備えた Web エディタを追加し、Page 0 / Page 1 の字形をブラッシュアップ。
+- `gen_font.py` により 4,096B の `FONT.ROM`（CG-I / CG-II 計 512 文字）を完全自作し、**純正 ROM 一切不要の自作 3-ROM 構成** を確立。
+- 任意参照 ROM との左右比較・矩形選択・P0⇔P1 共通グリフ自動連動・自動同期検証を備えた Web エディタを追加し、Page 0 / Page 1 の字形をブラッシュアップ。
+- その後、機能的独立性とバージョン管理の分離のため、フォント ROM 生成ソース・Web エディタ一式を独立リポジトリ [hiromsa/mz1500-open-font](https://github.com/hiromsa/mz1500-open-font) へ切り出した。
 
 ---
 
