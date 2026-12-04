@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-MZ-1500 Clean-Room 8x8 CG Font ROM Generator (Phase 4 -> FONT.ROM, 4,096 bytes)
+MZ-1500 Clean-Room 8x8 CG Font ROM Generator (-> roms/FONT.ROM, 4,096 bytes)
 
 Builds an original 4 KB (512 glyphs x 8 bytes) character generator ROM
 strictly from the clean-room display-code mappings documented in:
   - knowledge-base/01_Hardware_Memory_and_IO_Spec.md (§3.1 CG-I/CG-II layout)
-  - phase3/monitor_ipl.asm (ADCN_TBL / DACN_1B / KTBL_KANA)
+  - src/monitor_ipl.asm (ADCN_TBL / DACN_1B / KTBL_KANA)
 
 No genuine Sharp FONT.ROM bytes were read or copied.
 Bit order per TextScreenRenderer / MZ-1500 CRTC:

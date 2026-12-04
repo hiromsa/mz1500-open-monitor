@@ -1,4 +1,4 @@
-// Phase 2 entry-test harness: pokes a small test program at $1200,
+// IPL/EXT entry-test harness: pokes a small test program at $1200,
 // runs frames with scheduled keys, dumps result RAM / VRAM text / PPM,
 // and can capture + decode CMT SAVE output from port C bit 1 (WDATA).
 using System;

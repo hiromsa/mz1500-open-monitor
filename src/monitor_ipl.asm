@@ -1,12 +1,11 @@
 ; =====================================================================
-; MZ-1500 OPEN MONITOR - Phase 3: IPL.ROM (1Z-009B equivalent, $0000-$0FFF)
-; Phase 2 base + the cold-start initialisation contract (see COLD).
-; Clean-room implementation. Specs: knowledge base 02 section 3/6,
-; phase 1 PROGRESS.md, black-box measurements of the genuine IPL's
-; observable hardware state (DESIGN_NOTE phase-3 draft), and the
-; author's own emulator implementation treated as the "other side"
-; specification. No original source code was consulted.
-; Display/keyboard methods reuse phase 1 (own code).
+; MZ-1500 OPEN MONITOR - IPL.ROM (1Z-009B equivalent, $0000-$0FFF)
+; Clean-room implementation including the cold-start hardware
+; initialisation contract (see COLD). Specs: knowledge base 02
+; section 3/6, black-box measurements of the genuine IPL's
+; observable hardware state, and the author's own emulator
+; implementation treated as the "other side" specification.
+; No original source code was consulted.
 ; =====================================================================
 
 ; ---- work area (KB 02 section 6) ----
@@ -264,14 +263,13 @@ COLD:
     LD ($1038),A            ; interrupt chain cell: JP IRET (EXT replaces it)
     LD HL,IRET
     LD ($1039),HL
-    ; ---- Phase 3: cold-start initialisation contract ----
+    ; ---- Cold-start hardware initialisation contract ----
     ; Observable hardware state the genuine IPL establishes before it
     ; hands over to the second monitor, from black-box measurement
-    ; only (DESIGN_NOTE phase-3 draft section 2/7; no genuine code
-    ; was read). Phase 2 left the 8253 unprogrammed, port C at
-    ; power-on residue and the ch0 gate ON (reset default), and the
-    ; genuine 5Z001 BASIC then never reached READY on the self-made
-    ; pair. This contract removes those observed differences:
+    ; only (no genuine code was read). Leaving the 8253 unprogrammed,
+    ; port C at power-on residue and the ch0 gate ON (reset default)
+    ; prevents genuine 5Z001 BASIC from reaching READY.
+    ; This contract establishes the expected initial hardware state:
     ;   8255 control $8A, port A $F8, port C $08 -> $0C -> $0D
     ;   8253 ch1 mode 2 count 15700 (BLNK -> ~1 Hz)
     ;   8253 ch2 mode 0 count 43200 (24-hour clock terminal count)
@@ -330,7 +328,7 @@ IRET:
 ; Display core. Text VRAM $D000, attribute VRAM $D800, 40x25.
 ; Attribute: bits 0-2 bg, bits 4-6 fg, bit 7 = char code bit 11.
 ; Normal attribute $71 (white on blue). Cursor = fg/bg swap, blinked
-; by the 556OUT signal (port C bit 6), phase 1 method.
+; by the 556OUT signal (port C bit 6).
 ; =====================================================================
 CurAddr:                    ; -> HL = text VRAM address of cursor
     LD HL,$D000             ; clobbers AF, DE
@@ -1124,7 +1122,7 @@ BE_L:
 ; Supports CDEFGAB, #/+/-/R, O, <, >, L, T, length digits, '.' dotted.
 ; Other characters are skipped. Ends on $0D or $00. SHIFT+BREAK aborts.
 ; Timing unit: $E008 bit2 toggles (32 Hz). Quarter-note toggles by
-; tempo 1-7 are the QTBL design values (documented in PROGRESS.md).
+; tempo 1-7 are defined in QTBL.
 ; =====================================================================
 ParseNum:                   ; DE -> digits; -> A = value, DE advanced
     PUSH BC                 ; preserves BC, HL
