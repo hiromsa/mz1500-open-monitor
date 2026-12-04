@@ -20,7 +20,7 @@ MZ-1500 向け互換モニタは従来から存在していましたが、非営
 |---|---|---|---|---|---|
 | 第1モニタ | 1Z-009B 相当 | 4 KB | `$0000–$0FFF` | コールドスタート入口、公開サブルーチン、CMT、サウンド・タイマ、5Z001 互換契約 | [src/monitor_ipl.asm](src/monitor_ipl.asm) |
 | 第2モニタ | 9Z-502M 相当 | 6 KB（窓） | `$E800–$FFFF` | ブートチェーン、メニュー／コマンドモニタ、`QDIO ($FA00)`、`MZ-1R12` 対応 | [src/monitor_ext.asm](src/monitor_ext.asm) |
-| CG フォント | — | 4 KB | — | 512 字（CG-I / CG-II × 8×8 ドット）クリーンルーム自作フォント | [src/gen_font.py](src/gen_font.py) |
+| CG フォント | — | 4 KB | — | 512 字（CG-I / CG-II × 8×8 ドット）完全独自デザイン（純正互換は[注意点](docs/COMPATIBILITY.md#4-cg-フォントromsfontromの互換性と注意点)参照） | [src/gen_font.py](src/gen_font.py) |
 
 検証は自作エミュレータ（[hiromsa/mz1500_emulator_csharp](https://github.com/hiromsa/mz1500_emulator_csharp)）にて、上記 3 枚すべてを差し替えて行っています。
 
@@ -43,6 +43,8 @@ MZ-1500 向け互換モニタは従来から存在していましたが、非営
 - **動作確認済みソフト（エミュレータ上）**
   - **MZ-5Z001 BASIC**: 起動〜`INIT`, `DIR`, バイナリ `SAVE`/`LOAD`、ASCII (`BSD`) `SAVE "ASC",A`/`LOAD "ASC",A`, `LIST`, `RUN`, `BEEP`/`MUSIC`、各種文字入力。
   - **市販タイトル等**: `MARIO BROS. Special`, `PAC-MAN`, `GALAGA`, `ROPOKO`（FD `.d88` / QD `.mzt` / CMT `.mzt`）, `迷宮への扉`, `DARK STORM`, `mzbasic` ほか。
+
+> 各コマンド・公開/非公開エントリ・未実装機能・独自仕様の違い・CG フォントの互換範囲については **[互換性・実装状況一覧（docs/COMPATIBILITY.md）](docs/COMPATIBILITY.md)** を参照してください。
 
 ---
 
@@ -90,11 +92,12 @@ roms/                ビルド済みクリーンルーム 3-ROM (IPL.ROM / EXT.R
 src/                 ROM ソースコード (monitor_ipl.asm / monitor_ext.asm / gen_font.py)
 tools/font_editor/   Web CG フォントエディタ（任意比較 ROM との左右比較・P0⇔P1連動対応）
 tests/               Z80 回帰テストソース・自作テストハーネス
-docs/                設計・開発進捗・今後のロードマップ (DESIGN.md / PROGRESS.md / ROADMAP.md)
+docs/                互換性一覧・設計・進捗・ロードマップ (COMPATIBILITY.md / DESIGN.md / PROGRESS.md / ROADMAP.md)
 knowledge-base/      クリーンルーム仕様資料（I/O マップ・エントリ仕様・BASIC トークン等）
 ```
 
 詳細は以下を参照してください：
+- **互換性・未実装機能一覧**: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)
 - 設計詳細: [docs/DESIGN.md](docs/DESIGN.md)
 - 開発進捗: [docs/PROGRESS.md](docs/PROGRESS.md)
 - 今後の予定・残件: [docs/ROADMAP.md](docs/ROADMAP.md)

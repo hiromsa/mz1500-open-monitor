@@ -1,6 +1,6 @@
 # 設計仕様
 
-MZ-1500 互換モニタ ROM の設計まとめです。仕様の根拠資料は [knowledge-base/](../knowledge-base/) に整理されています。
+MZ-1500 互換モニタ ROM の設計まとめです。仕様の根拠資料は [knowledge-base/](../knowledge-base/)、実装済み／未実装機能の一覧は [COMPATIBILITY.md](COMPATIBILITY.md) に整理されています。
 
 ---
 
