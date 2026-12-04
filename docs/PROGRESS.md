@@ -100,3 +100,14 @@
   - EXT モニタコマンドを拡充：`QD`（ディレクトリ一覧）、`QF`（フォーマット）、`QS`（OBJ ファイルを QD へ保存）、`S`（CMT へ `.mzt` PWM セーブ）、`V`（CMT ベリファイ比較）、`C`（CMT ブート）、`D [ADDR]`、`M <ADDR>`、`J`、`Q`、`F`、`H`、`X`。
   - **5Z001 BASIC 相互検証**：自作 3-ROM 環境上で `MZ-5Z001 V1.0A` の `INIT` → `10 PRINT 777` → `SAVE "BASTST"` → `NEW` → `LOAD "BASTST"` → `LIST` ラウンドトリップに合格。
 - **C# エミュレータ連携実装**：`QuickDiskImage.CreateBlankQdfBytes`（バグ修正含む）、`MainWindow` 終了時 QD 自動フラッシュ・QD メニュー拡張、`DataRecorder` PWM→`.mzt` 録音デコーダ・GUI 連携、`TapeFastLoad` / `TapeAutoKeyEnabled` 接続、`MZ-1R18` 64KB RAM ファイル (`$EA/$EB`) を追加。詳しくは [REMAINING_TASKS.md](REMAINING_TASKS.md) 参照。
+
+## フェーズ3 第五段（MZ-1R12 CMOS RAM・QD BSDマルチブロック・CMT `$D000+`）— 完了（2026-12-04）
+
+- **C# エミュレータ（`mz1500_emulator_csharp`）**：
+  - `CmosRamBoard`（`MZ-1R12` 32KB CMOS RAM：`I/O $F8–$FA`）＋ `cmos_1r12.bin` 永続化 ＋ Settings UI（有効化／クリア）を実装。
+  - `.mzt` D&D／CLI 起動引数の CMT/QD 振分オプション（`EmulatorSettings.MztDropToTape` 設定＋D&D 時 `Shift` キー反転、`.mzf`/`.m12` 読込対応）を実装。
+- **`phase3/EXT.ROM` (`phase3/monitor_ext.asm`, 6,144B 厳密サイズ)**：
+  - **`MZ-1R12` ブート・書込・起動**：コールドスタート自動ブート（`FD → CMOS → QD`）、`* ES`（CMT→CMOS 書込、独自ヘッダ `"R12C&B"`＋16bit 和検証）、`* EB`（CMOS 起動、`$0000` 特例・`$D000+` 対応）を実装。
+  - **`QDIO ($FA00)` 発展対応**：`QDPB=4/6` かつ属性 `$03` でのマルチブロック `BSD` 書込（`$0400` 単位、フラグ `3`/`7`）、`cmd03 QDPB=1` での `QDPE` バイト上限厳密検証、`QB_BSD` `$0000` 特例、`BSD` 連続読込時の `HDPT` 更新修正を実装。
+  - **`* S` / `* V` `$D000+` 対応 & `FdBoot` 修正**：`$D000` 以上または `$D000` 跨ぎ（`<= $1000`）の `FDSEC ($C000)` 経由 `TRAMP` 中継、`FdBoot` `FD_CPY` の `POKE_HI` バイト単位高域転送対応を実装。
+  - **E2E 検証（44 checks 全合格）**：`5Z001 BASIC` の `SAVE "ASC",A` / `LOAD "ASC",A`、市販ソフト 5 タイトル、FD `ROPOKO`、`MZ-1R12`（`* ES`/`* EB`/自動起動/破損拒否/`$0000`）、CMT `$D200+` & `$CF80..$D07F` 跨ぎ `* S`/`* V`、`QDIO` 1500B マルチブロック `BSD`・`QDPE` 上限・`QB_BSD $0000` を確認済み。
