@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MZ-1500 Font Editor (Clean-Room Developer Tool)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">MZ-1500</span>
+      <h1>Open Monitor Font Editor</h1>
+      <span id="dirtyBadge" class="dirty-badge hidden">● 未保存</span>
+    </div>
+
+    <div class="toolbar-group">
+      <span class="group-label">自作 (左)</span>
+      <label class="btn btn-secondary" title="ローカルの 4KB FONT.ROM を左(編集)に読込">
+        開く<input id="selfFileInput" type="file" accept=".rom,.bin,.ROM,.BIN" hidden />
+      </label>
+      <button id="saveRomBtn" class="btn btn-primary" title="phase4/FONT.ROM へ保存 (Ctrl+S)">保存 (Ctrl+S)</button>
+      <button id="syncGenFontBtn" class="btn btn-accent" title="編集結果を phase4/gen_font.py にも反映して検証">gen_font.py 同期</button>
+      <button id="downloadRomBtn" class="btn btn-secondary" title="4KB FONT.ROM としてダウンロード">DL</button>
+    </div>
+
+    <div class="toolbar-group">
+      <span class="group-label">参照 (右)</span>
+      <label class="btn btn-secondary" title="比較対象の 4KB FONT.ROM を右(参照)に読込">
+        比較ROMを開く<input id="refFileInput" type="file" accept=".rom,.bin,.ROM,.BIN" hidden />
+      </label>
+      <button id="clearRefBtn" class="btn btn-ghost" title="参照ROMをクリア">クリア</button>
+      <span id="refFileName" class="file-chip">未読込 (D&amp;D可)</span>
+    </div>
+
+    <div class="toolbar-group">
+      <div class="segmented" role="group" aria-label="CG Page">
+        <button class="seg-btn active" data-page="0">Page 0 (CG-I)</button>
+        <button class="seg-btn" data-page="1">Page 1 (CG-II)</button>
+        <button class="seg-btn" data-page="all">All (512)</button>
+      </div>
+      <label class="toggle-chip" title="参照ROMとビットが異なる文字に枠を付ける">
+        <input id="showDiffOverviewChk" type="checkbox" checked />
+        <span>差分枠</span>
+      </label>
+      <button id="prevDiffBtn" class="btn btn-secondary" title="前の差分グリフへ (Shift+F8)">◀ 差分</button>
+      <button id="nextDiffBtn" class="btn btn-secondary" title="次の差分グリフへ (F8)">差分 ▶</button>
+      <span id="diffCountBadge" class="stat-chip">差分: -</span>
+      <button id="helpBtn" class="btn btn-ghost" title="操作・ショートカット一覧">?</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 左/上ペイン: 全体像 左右並列比較 -->
+    <section class="panel overview-panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <strong>全体マップ比較</strong>
+          <span class="hint">クリックで文字選択 / 右クリックで自作グリフをコピー・貼付 / 左右へROMをD&amp;D可</span>
+        </div>
+        <div class="panel-controls">
+          <input id="searchInput" type="text" class="search-input" placeholder="検索: A, $01, ア..." title="文字または16進コード ($01) で移動" />
+          <label class="inline-label">倍率
+            <select id="overviewZoomSelect">
+              <option value="2">2x</option>
+              <option value="3" selected>3x</option>
+              <option value="4">4x</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="overview-split">
+        <div class="overview-col" id="selfDropZone">
+          <div class="col-caption">
+            <span>左: 自作 ROM (<span id="selfFileLabel">phase4/FONT.ROM</span>)</span>
+            <span class="legend"><i class="dot dot-edit"></i>編集済 <i class="dot dot-diff"></i>差分</span>
+          </div>
+          <div id="selfOverviewScroll" class="overview-scroll">
+            <canvas id="selfOverviewCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="overview-col" id="refDropZone">
+          <div class="col-caption">
+            <span>右: 参照 ROM (<span id="refStatusCaption">未読込</span>)</span>
+            <span class="legend">スクロール同期中</span>
+          </div>
+          <div id="refOverviewScroll" class="overview-scroll">
+            <canvas id="refOverviewCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右/下ペイン: 個別 8x8 エディタ + テキスト比較 -->
+    <section class="panel editor-panel">
+      <div class="panel-header">
+        <div class="glyph-nav">
+          <button id="prevGlyphBtn" class="btn btn-secondary" title="前の文字 ([)">◀</button>
+          <span id="currentGlyphBadge" class="glyph-badge">P0 $01 [A]</span>
+          <button id="nextGlyphBtn" class="btn btn-secondary" title="次の文字 (])">▶</button>
+          <button id="copyGlyphBtn" class="btn btn-ghost" title="自作グリフ8x8を丸ごとコピー (Ctrl+Shift+C)">文字コピー</button>
+          <button id="pasteGlyphBtn" class="btn btn-ghost" title="コピーした8x8グリフを丸ごと貼付 (Ctrl+Shift+V)">文字貼付</button>
+        </div>
+
+        <div class="editor-history">
+          <button id="undoBtn" class="btn btn-secondary" title="元に戻す (Ctrl+Z)">↶ 戻す</button>
+          <button id="redoBtn" class="btn btn-secondary" title="やり直す (Ctrl+Y)">↷ やり直</button>
+        </div>
+      </div>
+
+      <!-- 編集ツールバー -->
+      <div class="edit-toolbar">
+        <div class="tool-section">
+          <button id="toolPenBtn" class="btn btn-tool active" title="ペン: 左ドラッグ=塗る / 右ドラッグ=消す / Alt+ドラッグ=範囲選択 (P)">✎ ペン (P)</button>
+          <button id="toolSelectBtn" class="btn btn-tool" title="矩形範囲選択 (M)">⬚ 選択 (M)</button>
+        </div>
+
+        <div class="tool-section">
+          <button id="cutSelBtn" class="btn btn-secondary" title="選択範囲を切り取り (Ctrl+X)">切り取り</button>
+          <button id="copySelBtn" class="btn btn-secondary" title="選択範囲(未選択時は文字全体)をコピー (Ctrl+C)">コピー</button>
+          <button id="pasteSelBtn" class="btn btn-secondary" title="貼り付け (Ctrl+V) → ドラッグ/矢印で移動、Enterで確定">貼付</button>
+          <button id="deleteSelBtn" class="btn btn-secondary" title="選択範囲を消去 (Del)">消去</button>
+          <button id="selectAllBtn" class="btn btn-ghost" title="8x8全選択 (Ctrl+A)">全選択</button>
+          <label class="toggle-chip" title="貼付時に空白ドットを透過(OR合成)するか">
+            <input id="transparentPasteChk" type="checkbox" />
+            <span>透過貼付</span>
+          </label>
+        </div>
+
+        <div class="tool-section">
+          <span class="mini-label">移動:</span>
+          <button id="shiftLeftBtn" class="btn btn-icon" title="左へ1px移動 (ArrowLeft)">←</button>
+          <button id="shiftUpBtn" class="btn btn-icon" title="上へ1px移動 (ArrowUp)">↑</button>
+          <button id="shiftDownBtn" class="btn btn-icon" title="下へ1px移動 (ArrowDown)">↓</button>
+          <button id="shiftRightBtn" class="btn btn-icon" title="右へ1px移動 (ArrowRight)">→</button>
+          <label class="toggle-chip" title="移動時に端を反対側へ循環させる">
+            <input id="wrapShiftChk" type="checkbox" />
+            <span>循環</span>
+          </label>
+        </div>
+
+        <div class="tool-section">
+          <button id="flipHBtn" class="btn btn-ghost" title="左右反転 (H)">⇄ 左右</button>
+          <button id="flipVBtn" class="btn btn-ghost" title="上下反転 (V)">⇅ 上下</button>
+          <button id="rotateBtn" class="btn btn-ghost" title="時計回りに90度回転 (R)">↻ 90°</button>
+          <button id="invertBtn" class="btn btn-ghost" title="白黒反転 (I)">◐ 反転</button>
+          <button id="clearBtn" class="btn btn-ghost danger-text" title="現在のグリフを全消去">全消</button>
+        </div>
+
+        <div class="tool-section">
+          <label class="toggle-chip"><input id="gridChk" type="checkbox" checked /><span>グリッド</span></label>
+          <label class="toggle-chip"><input id="centerGuideChk" type="checkbox" checked /><span>4×4補助</span></label>
+          <label class="toggle-chip" title="参照ROMのドットを左キャンバスの背面に薄く表示"><input id="ghostChk" type="checkbox" /><span>透かし比較</span></label>
+          <label class="toggle-chip" title="参照ROMと異なるドットにマーカー表示"><input id="diffPixelChk" type="checkbox" checked /><span>差分点</span></label>
+        </div>
+      </div>
+
+      <!-- 個別 8x8 左右比較エリア -->
+      <div class="single-compare-grid">
+        <div class="canvas-card">
+          <div class="card-header">
+            <strong>自作 (編集)</strong>
+            <span id="cursorCoordText" class="mono-dim">x:- y:-</span>
+          </div>
+          <div class="canvas-stage">
+            <canvas id="selfGridCanvas" width="320" height="320"></canvas>
+          </div>
+          <div class="actual-strip">
+            <span>実寸:</span>
+            <canvas id="self1x" width="8" height="8" class="px-1x"></canvas>
+            <canvas id="self2x" width="16" height="16" class="px-2x"></canvas>
+            <canvas id="self4x" width="32" height="32" class="px-4x"></canvas>
+            <span id="selectionInfoText" class="mono-dim"></span>
+          </div>
+        </div>
+
+        <div class="canvas-card">
+          <div class="card-header">
+            <strong>参照 (比較)</strong>
+            <span id="glyphDiffBadge" class="mono-dim">-</span>
+          </div>
+          <div class="canvas-stage">
+            <canvas id="refGridCanvas" width="320" height="320"></canvas>
+          </div>
+          <div class="actual-strip">
+            <span>実寸:</span>
+            <canvas id="ref1x" width="8" height="8" class="px-1x"></canvas>
+            <canvas id="ref2x" width="16" height="16" class="px-2x"></canvas>
+            <canvas id="ref4x" width="32" height="32" class="px-4x"></canvas>
+            <span class="mono-dim">XOR:</span>
+            <canvas id="xor2x" width="16" height="16" class="px-2x" title="自作と参照の不一致ピクセル"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- バイト列・Python配列表示 -->
+      <div class="code-strip">
+        <div class="code-box">
+          <div class="code-box-head">
+            <span>バイト列 / Pythonパターン</span>
+            <button id="copyPythonBtn" class="btn btn-xs">Python配列コピー</button>
+          </div>
+          <pre id="codePreview" class="code-preview"></pre>
+        </div>
+      </div>
+
+      <!-- 実機テキスト並べ比較プレビュー -->
+      <div class="text-preview-panel">
+        <div class="text-preview-bar">
+          <strong>実機テキスト比較 (1:1 / 2x / 3x)</strong>
+          <div class="preset-btns">
+            <button class="btn btn-xs preset-btn" data-preset="boot">BOOT MENU</button>
+            <button class="btn btn-xs preset-btn" data-preset="alpha">英数</button>
+            <button class="btn btn-xs preset-btn" data-preset="kana">カタカナ</button>
+            <button class="btn btn-xs preset-btn" data-preset="hira">ひらがな</button>
+            <button class="btn btn-xs preset-btn" data-preset="box">枠線</button>
+          </div>
+          <label class="inline-label">色
+            <select id="previewColorSelect">
+              <option value="cyan">黒地/シアン</option>
+              <option value="white" selected>黒地/白</option>
+              <option value="yellow">黒地/黄</option>
+              <option value="blue">青地/白</option>
+            </select>
+          </label>
+          <label class="inline-label">拡大
+            <select id="previewScaleSelect">
+              <option value="1">1x</option>
+              <option value="2" selected>2x</option>
+              <option value="3">3x</option>
+            </select>
+          </label>
+        </div>
+
+        <textarea id="previewTextInput" rows="2" spellcheck="false">MZ-1500 OPEN MONITOR   VER 0.3
+BOOT MENU  -  FLOPPY DISK / QUICK DISK / CASSETTE TAPE</textarea>
+
+        <div class="text-preview-compare">
+          <div class="preview-box">
+            <div class="preview-label">自作表示</div>
+            <div class="preview-canvas-wrap"><canvas id="selfTextCanvas"></canvas></div>
+          </div>
+          <div class="preview-box">
+            <div class="preview-label">参照表示</div>
+            <div class="preview-canvas-wrap"><canvas id="refTextCanvas"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="statusMessage">準備完了</span>
+    <span class="mono-dim">右クリック消去 / Alt+ドラッグ範囲選択 / 矢印キー:移動 / Ctrl+X/C/V / Ctrl+Z/Y / Ctrl+S:保存</span>
+  </footer>
+
+  <!-- 全体マップ右クリックメニュー -->
+  <div id="gridContextMenu" class="context-menu hidden">
+    <button data-action="copyGlyph">この文字をコピー (Ctrl+Shift+C)</button>
+    <button data-action="pasteGlyph">この文字へ貼り付け (Ctrl+Shift+V)</button>
+    <button data-action="clearGlyph">この文字をクリア</button>
+  </div>
+
+  <!-- ヘルプモーダル -->
+  <div id="helpModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>操作・ショートカット一覧</h2>
+        <button id="closeHelpBtn" class="btn btn-ghost">✕</button>
+      </div>
+      <div class="modal-body">
+        <ul>
+          <li><b>ドット描画 (ペン)</b>：左クリック/ドラッグで ON、右クリック/ドラッグで OFF（1ストロークで1回Undo）</li>
+          <li><b>範囲選択</b>：ツールバーで「選択 (M)」を選ぶか、ペン中に <b>Alt + ドラッグ</b></li>
+          <li><b>選択範囲の移動</b>：選択枠の内側をドラッグ、または <b>矢印キー (↑↓←→)</b></li>
+          <li><b>切り取り / コピー / 貼り付け</b>：<code>Ctrl+X</code> / <code>Ctrl+C</code> / <code>Ctrl+V</code>（貼付後はドラッグや矢印で位置合わせし <code>Enter</code> または枠外クリックで確定、<code>Esc</code> でキャンセル）</li>
+          <li><b>全体シフト</b>：未選択時に <b>矢印キー</b> で8×8全体を1px移動（「循環」ONで端から反対側へループ）</li>
+          <li><b>反転・回転</b>：<code>H</code> 左右反転、<code>V</code> 上下反転、<code>R</code> 90°回転、<code>I</code> 白黒反転</li>
+          <li><b>文字移動</b>：<code>[</code> / <code>]</code> で前後グリフ、<code>F8</code> / <code>Shift+F8</code> で次の/前の差分グリフへジャンプ</li>
+          <li><b>文字単位コピペ</b>：<code>Ctrl+Shift+C</code> / <code>Ctrl+Shift+V</code>（全体一覧の右クリックからも可）</li>
+          <li><b>保存</b>：<code>Ctrl+S</code> で <code>phase4/FONT.ROM</code> に上書き、「gen_font.py 同期」でPythonソースも更新</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
