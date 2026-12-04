@@ -11,7 +11,7 @@
 ; ============================================================
 
 ; ---- ワークエリア (KB 02 §6 の配置に従う) ----
-; 注: C=CMT, S=SAVE, V=VERIFY, EB/ES=CMOS, Q/QD/QF/QS=QD, F=FD, D=DUMP, M=MODIFY, H=HELP, J=JUMP, X=MENU
+; 注: L=CMT読込, S=SAVE, V=VERIFY, EB/ES=CMOS, Q/QD/QF/QS=QD, F=FD, D=DUMP, M=MODIFY, H=HELP, J=JUMP, X=MENU
 IBUFE   EQU $10F0           ; 情報ブロックバッファ (64B 使用)
 QDPA    EQU $1130           ; QDIO コマンド
 QDPB    EQU $1131           ; QDIO サブパラメータ
@@ -701,7 +701,7 @@ MENU_C:
 
 ; ------------------------------------------------------------
 ; コマンドループ ($E804 の実体)
-; H/J/Q/QD/QF/QS/F/C/S/V/D/M/X
+; H/J/Q/QD/QF/QS/F/L/S/V/EB/ES/D/M/X
 ; ------------------------------------------------------------
 CMDLP:
     DI
@@ -728,10 +728,8 @@ CMDLP:
     JR Z,CMD_Q_SW
     CP 'F'
     JR Z,CMD_F
-    CP 'C'
-    JR Z,CMD_C
     CP 'L'
-    JR Z,CMD_C
+    JR Z,CMD_L
     CP 'E'
     JP Z,CMD_E_SW
     CP 'S'
@@ -768,7 +766,7 @@ CMD_Q:
 CMD_F:
     CALL FdBoot
     JP CMDLP
-CMD_C:
+CMD_L:
     CALL CmtBoot
     JP CMDLP
 CMD_D:
@@ -1056,7 +1054,7 @@ CMD_H:
 MSG_CMT_WAIT:
     DB " ",$10,$50,"PLAY CMT  [SHIFT+BREAK]",13,0
 MSG_HELP:
-    DB " H J Q QD QF QS F C L S V EB ES D M X",13,0
+    DB " H J Q QD QF QS F L S V EB ES D M X",13,0
 MSG_NOFILE:
     DB " 0 FILES",13,0
 
