@@ -20,9 +20,8 @@ from typing import Optional
 
 EDITOR_DIR = Path(__file__).resolve().parent
 REPO_ROOT = EDITOR_DIR.parent.parent
-PHASE4_DIR = REPO_ROOT / "phase4"
-DEFAULT_ROM_PATH = PHASE4_DIR / "FONT.ROM"
-GEN_FONT_PATH = PHASE4_DIR / "gen_font.py"
+DEFAULT_ROM_PATH = REPO_ROOT / "roms" / "FONT.ROM"
+GEN_FONT_PATH = REPO_ROOT / "src" / "gen_font.py"
 
 sys.path.insert(0, str(EDITOR_DIR))
 import font_sync  # noqa: E402
@@ -130,7 +129,7 @@ class FontEditorHandler(BaseHTTPRequestHandler):
 
         if path_only == "/api/sync-gen-font":
             if not GEN_FONT_PATH.exists():
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": "phase4/gen_font.py not found"})
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "src/gen_font.py not found"})
                 return
             try:
                 p0_extra, p1_extra = font_sync.sync_rom_to_gen_font(rom_bytes, GEN_FONT_PATH)

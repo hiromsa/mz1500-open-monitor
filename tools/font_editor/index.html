@@ -19,8 +19,8 @@
       <label class="btn btn-secondary" title="ローカルの 4KB FONT.ROM を左(編集)に読込">
         開く<input id="selfFileInput" type="file" accept=".rom,.bin,.ROM,.BIN" hidden />
       </label>
-      <button id="saveRomBtn" class="btn btn-primary" title="phase4/FONT.ROM へ保存 (Ctrl+S)">保存 (Ctrl+S)</button>
-      <button id="syncGenFontBtn" class="btn btn-accent" title="編集結果を phase4/gen_font.py にも反映して検証">gen_font.py 同期</button>
+      <button id="saveRomBtn" class="btn btn-primary" title="roms/FONT.ROM へ保存 (Ctrl+S)">保存 (Ctrl+S)</button>
+      <button id="syncGenFontBtn" class="btn btn-accent" title="編集結果を src/gen_font.py にも反映して検証">gen_font.py 同期</button>
       <button id="downloadRomBtn" class="btn btn-secondary" title="4KB FONT.ROM としてダウンロード">DL</button>
     </div>
 
@@ -82,7 +82,7 @@
       <div class="overview-split">
         <div class="overview-col" id="selfDropZone">
           <div class="col-caption">
-            <span>左: 自作 ROM (<span id="selfFileLabel">phase4/FONT.ROM</span>)</span>
+            <span>左: 自作 ROM (<span id="selfFileLabel">roms/FONT.ROM</span>)</span>
             <span class="legend"><i class="dot dot-edit"></i>編集済 <i class="dot dot-diff"></i>差分</span>
           </div>
           <div id="selfOverviewScroll" class="overview-scroll">
@@ -290,7 +290,7 @@ BOOT MENU  -  FLOPPY DISK / QUICK DISK / CASSETTE TAPE</textarea>
           <li><b>反転・回転</b>：<code>H</code> 左右反転、<code>V</code> 上下反転、<code>R</code> 90°回転、<code>I</code> 白黒反転</li>
           <li><b>文字移動</b>：<code>[</code> / <code>]</code> で前後グリフ、<code>F8</code> / <code>Shift+F8</code> で次の/前の差分グリフへジャンプ</li>
           <li><b>文字単位コピペ</b>：<code>Ctrl+Shift+C</code> / <code>Ctrl+Shift+V</code>（全体一覧の右クリックからも可）</li>
-          <li><b>保存</b>：<code>Ctrl+S</code> で <code>phase4/FONT.ROM</code> に上書き、「gen_font.py 同期」でPythonソースも更新</li>
+          <li><b>保存</b>：<code>Ctrl+S</code> で <code>roms/FONT.ROM</code> に上書き、「gen_font.py 同期」でPythonソースも更新</li>
         </ul>
       </div>
     </div>

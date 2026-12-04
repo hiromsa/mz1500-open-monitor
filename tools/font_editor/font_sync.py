@@ -1,4 +1,4 @@
-"""Helpers to extract glyph metadata and sync edited 4 KB FONT.ROM data back to phase4/gen_font.py."""
+"""Helpers to extract glyph metadata and sync edited 4 KB FONT.ROM data back to src/gen_font.py."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def bytes_to_rows(glyph_bytes: bytes) -> List[str]:
 
 
 def extract_glyph_labels(gen_font_path: Path) -> Dict[str, str]:
-    """Return UI labels keyed as '{page}:{code:02X}' parsed from phase4/gen_font.py comments."""
+    """Return UI labels keyed as '{page}:{code:02X}' parsed from src/gen_font.py comments."""
     labels: Dict[str, str] = {}
     section = ""
     for line in gen_font_path.read_text(encoding="utf-8").splitlines():
@@ -165,7 +165,7 @@ def _strip_extra_loop(lines: List[str]) -> List[str]:
 
 def sync_rom_to_gen_font(rom_bytes: bytes, gen_font_path: Path) -> Tuple[int, int]:
     """
-    Update phase4/gen_font.py so running build_font_rom() reproduces rom_bytes identically.
+    Update src/gen_font.py so running build_font_rom() reproduces rom_bytes identically.
 
     Returns (updated_extra_p0_count, updated_extra_p1_count).
     """

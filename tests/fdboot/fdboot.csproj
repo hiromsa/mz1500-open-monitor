@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <Mz1500EmuDir Condition="'$(Mz1500EmuDir)' == '' and '$(MZ1500_EMU_DIR)' != ''">$(MZ1500_EMU_DIR)</Mz1500EmuDir>
+    <Mz1500EmuDir Condition="'$(Mz1500EmuDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\mz1500_emulator_csharp</Mz1500EmuDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(Mz1500EmuDir)\src\Mz1500.Core\Mz1500.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -8,7 +8,7 @@
   const REF_NAME_STORAGE_KEY = "mz1500_font_editor_ref_name";
   const PREFS_STORAGE_KEY = "mz1500_font_editor_prefs";
 
-  // MZ-1500 display-code table matching phase3 ADCN_TBL / phase4 gen_font.py
+  // MZ-1500 display-code table matching src/monitor_ipl.asm ADCN_TBL & src/gen_font.py
   const UNICODE_TO_MZ = (() => {
     const m = new Map();
     m.set(" ", [0, 0x00]);
@@ -70,7 +70,7 @@
     baselineRom: new Uint8Array(ROM_SIZE),
     refRom: null,
     refName: "",
-    selfPath: "phase4/FONT.ROM",
+    selfPath: "roms/FONT.ROM",
     labels: {},
     pageView: "0", // "0" | "1" | "all"
     selectedPage: 0,
@@ -1040,7 +1040,7 @@
       if (res.ok) {
         const data = await res.json();
         state.hasServer = true;
-        state.selfPath = data.romPath || "phase4/FONT.ROM";
+        state.selfPath = data.romPath || "roms/FONT.ROM";
         state.labels = data.labels || {};
         const bytes = base64ToBytes(data.romBase64);
         if (bytes.length === ROM_SIZE) {
@@ -1068,7 +1068,7 @@
       downloadSelfRom();
       return;
     }
-    if (state.selfPath === "phase4/FONT.ROM") {
+    if (state.selfPath === "roms/FONT.ROM") {
       await syncGenFont();
       return;
     }
@@ -1110,7 +1110,7 @@
       updateDirtyFlag();
       renderOverviews();
       setStatus(
-        `FONT.ROM 保存＋phase4/gen_font.py 同期完了 (追加P0:${data.extraPage0}, P1:${data.extraPage1})`
+        `FONT.ROM 保存＋src/gen_font.py 同期完了 (追加P0:${data.extraPage0}, P1:${data.extraPage1})`
       );
     } catch (err) {
       setStatus(`同期エラー: ${err.message}`);

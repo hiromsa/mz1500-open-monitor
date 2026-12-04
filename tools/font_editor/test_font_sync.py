@@ -16,7 +16,8 @@ from pathlib import Path
 
 EDITOR_DIR = Path(__file__).resolve().parent
 REPO_ROOT = EDITOR_DIR.parent.parent
-PHASE4_DIR = REPO_ROOT / "phase4"
+SRC_DIR = REPO_ROOT / "src"
+ROMS_DIR = REPO_ROOT / "roms"
 
 sys.path.insert(0, str(EDITOR_DIR))
 import font_sync  # noqa: E402
@@ -25,7 +26,7 @@ import server  # noqa: E402
 
 class FontSyncTests(unittest.TestCase):
     def test_extract_glyph_labels_contains_expected_entries(self) -> None:
-        labels = font_sync.extract_glyph_labels(PHASE4_DIR / "gen_font.py")
+        labels = font_sync.extract_glyph_labels(SRC_DIR / "gen_font.py")
         self.assertEqual(labels["0:00"], "SPACE")
         self.assertEqual(labels["0:01"], "A")
         self.assertEqual(labels["1:01"], "a")
@@ -36,8 +37,8 @@ class FontSyncTests(unittest.TestCase):
     def test_sync_round_trip_and_extra_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_gen = Path(tmp) / "gen_font.py"
-            shutil.copy2(PHASE4_DIR / "gen_font.py", tmp_gen)
-            orig_rom = (PHASE4_DIR / "FONT.ROM").read_bytes()
+            shutil.copy2(SRC_DIR / "gen_font.py", tmp_gen)
+            orig_rom = (ROMS_DIR / "FONT.ROM").read_bytes()
 
             # 1) Unchanged ROM -> reproduces exact bytes deterministically
             base_e0, base_e1 = font_sync.sync_rom_to_gen_font(orig_rom, tmp_gen)

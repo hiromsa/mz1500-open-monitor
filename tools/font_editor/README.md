@@ -29,6 +29,6 @@ python tools/font_editor/server.py
   - **P0⇔P1 自動連動 (`🔗 P0⇔P1連動` / `+$C0-$FF` / `P0→P1同期`)**：共通範囲（`$00`, `$1B–$7F`, および任意で `$C0–$FF`）を編集すると反対ページへ即座に自動反映（Undo/Redo も両ページ一括対応）
 - **実機テキスト比較プレビュー**
   - `BOOT MENU` / 英数字 / カタカナ / ひらがな / 枠線プリセットと自由テキスト入力で、並べたときのベースラインやバランスを自作／参照で同時確認
-- **保存 & `phase4/gen_font.py` 同期**
-  - `phase4/FONT.ROM` 編集中は `Ctrl+S`（保存）だけで `phase4/FONT.ROM` 保存と `phase4/gen_font.py` への同期＋4,096 byte 一致検証を自動実行
+- **保存 & `src/gen_font.py` 同期**
+  - `roms/FONT.ROM` 編集中は `Ctrl+S`（保存）だけで `roms/FONT.ROM` 保存と `src/gen_font.py` への同期＋4,096 byte 一致検証を自動実行
   - 「gen_font.py 同期」ボタンで明示的な同期も実行可能

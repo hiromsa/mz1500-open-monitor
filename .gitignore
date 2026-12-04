@@ -1,16 +1,22 @@
-# ビルド生成物（C# テストハーネス / Python キャッシュ）
-bin/
-obj/
+# ビルド・キャッシュ生成物
 __pycache__/
 *.pyc
+*.lst
+*.tmp
+bin/
+obj/
+tests/*/bin/
+tests/*/obj/
 
-# プローブの RAM ダンプ（実行中ソフトウェアの内容を含むため配布しない）
+# プローブ・テスト一時出力（実行中ソフトウェアのメモリダンプ等を含む場合があるため除外）
 *.ram.bin
+probe/out/
 
 # 純正ROMイメージ・検証用商用メディアは絶対にコミットしない
-roms/
+romsample/
 roms_mine/
 roms_C/
-romsample/
-FONT.ROM
-!phase4/FONT.ROM
+roms_genuine/
+/FONT.ROM
+/IPL.ROM
+/EXT.ROM
