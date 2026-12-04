@@ -60,17 +60,12 @@ MZ-1500 向け互換モニタは従来から存在していましたが、非営
 
 Z80 アセンブラ [sjasmplus](https://github.com/z00m128/sjasmplus) と Python 3 を使用します。
 
-### Linux / macOS / Git Bash
-```sh
-./build.sh
-```
-
 ### Windows (PowerShell)
 ```powershell
 .\build.ps1
 ```
 
-いずれも `roms/IPL.ROM`（4,096B）、`roms/EXT.ROM`（6,144B）、`roms/FONT.ROM`（4,096B）を生成し、公開・互換固定エントリアドレスの機械検証を行います。
+`roms/IPL.ROM`（4,096B）、`roms/EXT.ROM`（6,144B）、`roms/FONT.ROM`（4,096B）を生成し、公開・互換固定エントリアドレスの機械検証を行います（他環境では `sjasmplus` と `python3 src/gen_font.py` を直接実行してください）。
 
 ### CG フォントエディタ（開発者向け）
 Python 標準ライブラリのみで動作するローカル Web エディタで `roms/FONT.ROM` と `src/gen_font.py` を同時更新できます。
@@ -86,7 +81,7 @@ Windows ではルート直下の `font_editor.bat` からも起動できます�
 ```text
 README.md            このファイル
 LICENSE              MIT ライセンス
-build.sh / build.ps1 3-ROM 一括ビルド＆エントリ検証スクリプト
+build.ps1            Windows 用 3-ROM 一括ビルド＆エントリ検証スクリプト
 font_editor.bat      Windows 用フォントエディタ起動スクリプト
 roms/                ビルド済みクリーンルーム 3-ROM (IPL.ROM / EXT.ROM / FONT.ROM)
 src/                 ROM ソースコード (monitor_ipl.asm / monitor_ext.asm / gen_font.py)

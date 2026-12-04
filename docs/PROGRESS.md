@@ -45,4 +45,4 @@
 
 ## 6. 公開向けリポジトリ整理（2026-12-05）
 
-- 開発途上のディレクトリ構成・調査ログを整理し、`src/`・`roms/`・`tests/`・`tools/`・`docs/`・`knowledge-base/` の公開向けレイアウトおよび統合ビルドスクリプト（`build.sh` / `build.ps1`）、[COMPATIBILITY.md](COMPATIBILITY.md) へ統合・再編。
+- 開発途上のディレクトリ構成・調査ログを整理し、`src/`・`roms/`・`tests/`・`tools/`・`docs/`・`knowledge-base/` の公開向けレイアウトおよび統合ビルドスクリプト（`build.ps1`）、[COMPATIBILITY.md](COMPATIBILITY.md) へ統合・再編。
