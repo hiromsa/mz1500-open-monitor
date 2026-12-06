@@ -459,26 +459,11 @@ FillSpan:                   ; fill BC+1 bytes at HL with A
     LDIR
     RET
 
-; ---- SAVE1 relocated into $0285-$02AD gap (38B <= 41B) ----
-SAVE1_E:                    ; $0021: HL=info block, BC=128
-    LD (CMTSP),SP
-    PUSH HL
-    PUSH BC
-    LD A,40
-    CALL CmtWrPre
-    POP BC
-    POP HL
-    PUSH HL
-    PUSH BC
-    CALL WrBlock            ; first copy
-    SCF
-    CALL WrBit
-    LD HL,256
-    CALL WrZeros
-    POP BC
-    POP HL
-    CALL WrBlock            ; second copy
-    JP CmtWrEnd
+; ---- 1Z-009B internal contract: DURTBL ($029C-$02A5) ----
+    DS $029C - $, $FF
+    ASSERT $ == $029C
+DURTBL:                     ; base beats (1..32) for MML '0'..'9'
+    DEFB 1, 2, 3, 4, 6, 8, 12, 16, 24, 32
 
 ; ---- 5Z001 BASIC internal sound contracts ($02AE / $02BE) ----
     DS $02AE - $, $FF
@@ -858,12 +843,8 @@ GK_NO:
     POP HL
     RET
 
-BRKEY_E:                    ; $001E: ZF=1 when SHIFT+BREAK; preserves
-    CALL ScanAll            ; all but AF (ScanAll preserves BC/DE/HL)
-    LD A,(KBFLG)
-    AND $05
-    CP $05
-    RET
+BRKEY_E:                    ; $001E: ZF=1 when SHIFT+BREAK; preserves all but AF
+    JP BrkQuick             ; fast 2-column strobe (~120T, matches 1Z-009B $0A32)
 
 ; Key tables: index = column*8 + row (emulator KeyboardMatrix order).
 ; Unshifted letters are uppercase; shifted letters are lowercase.
@@ -1159,7 +1140,9 @@ WaitNote:                   ; reads dur idx (0..9) from (MUSOCT) -> CF=1 on BREA
     JR NC,WN_1
     INC H
 WN_1:
-    LD C,(HL)               ; C = base toggles (2..64)
+    LD A,(HL)               ; base beats (1..32) -> x2 for 32 Hz half-period edges (2..64)
+    ADD A,A
+    LD C,A
     LD A,(TEMPW)
     DEC A
     CP 7
@@ -1300,8 +1283,6 @@ NOTEDIV:                    ; middle-octave dividers (894886 Hz), C..#B (13 word
     DEFW 3420, 3228, 3048, 2876, 2716, 2564
     DEFW 2420, 2284, 2156, 2032, 1920, 1812
     DEFW 1712
-DURTBL:                     ; base tempo-unit toggles (32 Hz edges) for '0'..'9'
-    DEFB 2, 4, 6, 8, 12, 16, 24, 32, 48, 64
 
 ; =====================================================================
 ; CMT (cassette): read/write routines (motor/abort helpers at $005B)
@@ -1404,6 +1385,26 @@ CmtWrPre:                   ; A = sync pulse count (40 or 20)
     CALL WrZeros
     SCF
     JP WrBit
+
+SAVE1_E:                    ; $0021: HL=info block, BC=128
+    LD (CMTSP),SP
+    PUSH HL
+    PUSH BC
+    LD A,40
+    CALL CmtWrPre
+    POP BC
+    POP HL
+    PUSH HL
+    PUSH BC
+    CALL WrBlock            ; first copy
+    SCF
+    CALL WrBit
+    LD HL,256
+    CALL WrZeros
+    POP BC
+    POP HL
+    CALL WrBlock            ; second copy
+    JP CmtWrEnd
 
 ; ---- read side ----
     DS $0946 - $, $FF
