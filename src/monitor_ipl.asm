@@ -664,9 +664,10 @@ PRNTS_E:                    ; $000C: print one space
     POP AF
     RET
 
-PRNTT_E:                    ; $000F: tab to next 10-column stop
+PRNTT_E:                    ; $000F: tab to next 10-column stop (preserves BC, DE, HL)
     PUSH AF
     PUSH BC
+    PUSH HL
     LD B,10
 PT_L:
     LD A,0
@@ -682,6 +683,7 @@ PT_M:
     JR Z,PT_X
     DJNZ PT_L
 PT_X:
+    POP HL
     POP BC
     POP AF
     RET
@@ -1414,20 +1416,28 @@ PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; 
     PUSH HL
     CALL HideCur
     LD A,C
+    PUSH AF                 ; keep original MZ-ASCII (<$20 control vs >=$20 printable)
     CALL ADCN_I
     LD C,A                  ; C = display code (contract)
+    CP $F0
+    JR NC,PRC_X2            ; $F0..$FF (CR/BREAK/KANA flags etc.)
+    POP AF
+    CP $20
+    JR NC,PRC_OUT           ; $20..$FF (incl. $60..$68 -> $C0..$C8) are printable chars, not CTRL_D
+    LD A,C
     CP $C0
     JR C,PRC_OUT
     CP $D0
     JR C,PRC_CTRL
-    CP $F0
-    JR NC,PRC_X             ; $F0..$FF (CR/BREAK/KANA flags etc.)
 PRC_OUT:
     CALL PutDisp
 PRC_X:
     POP HL
     POP DE
     RET
+PRC_X2:
+    POP AF
+    JR PRC_X
 PRC_CTRL:
     CALL CTRL_D
     JR PRC_X
