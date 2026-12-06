@@ -953,8 +953,6 @@ MSG_STS_OK:
     DB " ",$10,$50,"STATUS : ",$10,$40,"READY",13,0
 MSG_STS_NOM:
     DB " ",$10,$50,"STATUS : ",$10,$60,"NO BOOT MEDIA",13,0
-MSG_OK:
-    DB " OK",13,0
 CMD_E_SW:
     LD A,(INBUF+1)
     CP 'B'
@@ -1027,20 +1025,14 @@ CES_SNC:
     LD BC,(IBUFE+$12)
     CALL CmosOutBlk
     JP CMD_DONE_OK
-CmosOutBlk:
-    LD A,(HL)
-    OUT ($FA),A
-    INC HL
-    DEC BC
-    LD A,B
-    OR C
-    JR NZ,CmosOutBlk
-    RET
-
 ; ------------------------------------------------------------
-; 純正互換 内部エントリピン留め領域 ($EF1D - $F31F)
+; 純正互換 内部エントリピン留め領域 ($EEFB, $EF11 - $F31F)
 ; 空きギャップへモニタ補助関数・メッセージ・QD書込みを配置
 ; ------------------------------------------------------------
+    DS $EEFB - $, $FF
+    ASSERT $ == $EEFB
+    DB "LOADING ",$0D      ; $EEFB: RST $18 (DE=$EEFB) 向け互換文字列
+
     DS $EF11 - $, $FF
     ASSERT $ == $EF11
     CALL $F318              ; $CD $18 $F3 ($F3 high byte at $EF13)
@@ -1061,6 +1053,8 @@ MSG_HELP:
     DB " H J Q QD QF QS F L S V EB ES D M X",13,0
 MSG_NOFILE:
     DB " 0 FILES",13,0
+MSG_OK:
+    DB " OK",13,0
 
     DS $EF7A - $, $FF
     ASSERT $ == $EF7A
@@ -2541,6 +2535,16 @@ QdSioInit:
     OUT ($F7),A
     RET
 
+CmosOutBlk:                 ; $F9F4-$F9FC 空きギャップへ配置 (9B)
+    LD A,(HL)
+    OUT ($FA),A
+    INC HL
+    DEC BC
+    LD A,B
+    OR C
+    JR NZ,CmosOutBlk
+    RET
+
 ; キー表 [列*8+行] → ASCII (KeyboardMatrix の配置に基づく)
 KEYTBL:
     DB 13,0,0,0,0,0,0,0                 ; 列0: CR
@@ -2565,6 +2569,9 @@ QDIO:
     PUSH BC
     PUSH DE
     PUSH HL
+    LD A,I                  ; P/V = 呼出し元の IFF2
+    DI                      ; QD シリアル転送中は割り込みを禁止 (純正 $FA05 契約)
+    PUSH AF                 ; (SP) 下位バイトに P/V を退避
     LD A,(QDPA)
     CP 1
     JR Z,QIO_RDY
@@ -2592,6 +2599,11 @@ QIO_OK:
 QIO_ERR:
     SCF
 QIO_RET:
+    POP HL                  ; L = 退避済み F (A と CF は保持される)
+    BIT 2,L                 ; bit2 = P/V (元の IFF2; CF/A は不変)
+    JR Z,QIO_NOEI
+    EI
+QIO_NOEI:
     POP HL
     POP DE
     POP BC
@@ -3057,77 +3069,70 @@ QBH_TO:
 
 ; 通常ブロック読み: ヘッダ + ペイロード (QDST/QMAX で格納制御) + CRC
 ; 戻り: A = フラグ, BC = ペイロードサイズ
-; 全量格納できる場合は高速パス (受信ループで CRC を回さず後計算)。
-; 読み捨て/切り捨て時は低速パス (CRC を回しながら読む)。
+; レジスタ内で CRC-16/ARC を並列更新し 282T/byte 以内に収めて FIFO オーバーランを防止する。
 QdRdBlock:
     CALL QdRdBlkHdr
-    RET C                   ; BC = サイズ
-    LD HL,0
-    LD (QSTORD),HL
-    ; 高速パス条件: サイズ <= QMAX (読み捨て時は QMAX=0 なのでサイズ0時のみ通る)
-    LD HL,(QW_SIZE)
-    LD DE,(QMAX)
-    SCF
-    SBC HL,DE
-    JR NC,QRD_SLOW          ; サイズ > 上限 → 低速パス
-    ; ---- 高速パス ----
-    LD HL,(QDST)
-    EX DE,HL                ; DE = 格納先
-    LD BC,(QW_SIZE)
-QRD_FL:
-    LD A,B
-    OR C
-    JR Z,QRD_FCRC
-    CALL QdReadByte
-    JP C,QRD_TO
-    LD (DE),A
-    INC DE
-    DEC BC
-    JR QRD_FL
-QRD_FCRC:
-    LD HL,(QW_SIZE)
-    LD (QSTORD),HL
-    CALL QdReadCrcPair
-    RET C
-    LD HL,(QDST)            ; データ範囲の CRC を後計算
-    LD BC,(QW_SIZE)
-    CALL QdCrcRangeS
-    CALL QdCrcCheck
-    RET C                   ; 不一致: CF=1, A=$29
-    LD BC,(QW_SIZE)
-    LD A,(QW_FLAG)
-    OR A
-    RET
-QRD_SLOW:
-    LD HL,(QDST)
-    EX DE,HL                ; DE = 格納先
-    LD BC,(QW_SIZE)
+    RET C                   ; BC = QW_SIZE
+    LD HL,(QCRC)
+    EX DE,HL                ; DE = 現在の QCRC
+    LD BC,CRCTBL
+    EXX                     ; BC' = CRCTBL, DE' = QCRC
+    LD HL,(QDST)            ; HL = 格納先ポインタ
+    LD DE,(QMAX)            ; DE = 残り格納上限
+    LD BC,(QW_SIZE)         ; BC = 総ペイロードバイト数
 QRD_L:
     LD A,B
     OR C
-    JR Z,QRD_CRC
-    CALL QdReadByte
-    JR C,QRD_TO
-    CALL QdCrcByte          ; A = データ (保持される)
-    PUSH BC
-    LD B,A                  ; データを B に退避
-    LD HL,(QSTORD)
-    PUSH DE
-    LD DE,(QMAX)
-    OR A
-    SBC HL,DE
-    POP DE
-    JR NC,QRD_NS            ; 上限到達 → 読み捨て
-    LD A,B
-    LD (DE),A
-    INC DE
-    LD HL,(QSTORD)
+    JR Z,QRD_END
+    IN A,($F6)              ; RR0
+    RRA                     ; bit0 -> CF
+    JR C,QRD_RX
+    PUSH HL
+    LD HL,30000
+QRD_W:
+    IN A,($F6)
+    RRA
+    JR C,QRD_RX2
+    DEC HL
+    LD A,H
+    OR L
+    JR NZ,QRD_W
+    POP HL
+    JR QRD_TO
+QRD_RX2:
+    POP HL
+QRD_RX:
+    IN A,($F4)              ; データ受信
+    EX AF,AF'               ; A' = 受信バイト
+    LD A,D
+    OR E
+    JR Z,QRD_SKP
+    EX AF,AF'
+    LD (HL),A
     INC HL
-    LD (QSTORD),HL
-QRD_NS:
-    POP BC
+    DEC DE
+    JR QRD_CRCB
+QRD_SKP:
+    EX AF,AF'
+QRD_CRCB:
+    EXX
+    XOR E                   ; A = byte ^ crc_lo
+    LD L,A
+    LD H,0
+    ADD HL,HL
+    ADD HL,BC               ; HL = CRCTBL + idx*2
+    LD A,(HL)
+    INC HL
+    XOR D                   ; table_lo ^ crc_hi
+    LD E,A
+    LD D,(HL)               ; new crc_hi
+    EXX
     DEC BC
     JR QRD_L
+QRD_END:
+    EXX
+    EX DE,HL
+    LD (QCRC),HL
 QRD_CRC:
     CALL QdRdCrc2
     RET C

@@ -67,7 +67,7 @@
 | 項目 | 状態 | 内容・備考 |
 |---|---|---|
 | **公開テーブル `$E800–$E80D`** | ✅ | `$00` 在席シグネチャ / `STARTX` / `CMDLP` / `PSGMUTE` / `PALINIT` / `QDIO ($FA00)` |
-| **互換ピン留め** | ✅ | `$EA0E` (`EXT_QDBOOT`), `$EF11`, `$EF1D` (`QbFromIbufeWrap`), `$EF7A`, `$EFAE`, `$EFB5`, `$F2BB`, `$F318` |
+| **互換ピン留め** | ✅ | `$EA0E` (`EXT_QDBOOT`), `$EEFB`, `$EF11`, `$EF1D` (`QbFromIbufeWrap`), `$EF7A`, `$EFAE`, `$EFB5`, `$F2BB`, `$F318` |
 | **起動キー分岐** | ✅ | `M`（モニタ）/ `Q`（QD）/ `C`（CMT）/ `F`（FD） |
 | **自動ブート** | △ 動作便利 | **FD → CMOS (`MZ-1R12`) → QD**。純正も `MZ-1E05` 非接続時は電源 ON で QD 自動ブートするが、FD I/F 接続・FD 未挿入時は `MAKE READY FD` で止まる。本実装は FD 未挿入でも `CMOS → QD` へ自動フォールバックする |
 | **FD ブート (`FdBoot`)** | △ 読取のみ | 論理セクタ 0 解析、`$0000` 特例、`$D000+`（`POKE_HI`）対応。**FD 書込・フォーマットは未実装** |
