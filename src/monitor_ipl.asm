@@ -1096,10 +1096,8 @@ TP_2:
     POP AF
     RET
 
-MLDST_E:                    ; $0044: start ch0 from (MFM); out: HL=$E004, A=1
-    LD A,$36                ; preserves BC, DE, IX, IY
-    LD ($E007),A
-    LD HL,(MFM)
+MLDST_E:                    ; $0044: start ch0 from (MFM) without resetting mode 3; out: HL=$E004, A=1
+    LD HL,(MFM)             ; preserves BC, DE, IX, IY
     JP SND_ON_I
 
 MLDSP_E:                    ; $0047: silence ch0 via mode 3 + zero + gate0 OFF
@@ -1260,7 +1258,6 @@ MU_O0:
     PUSH DE
     CALL MLDST_E
     CALL WaitNote
-    CALL MLDSP_E
     POP DE
     LD BC,0
     JR C,MU_ABT
