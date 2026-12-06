@@ -607,8 +607,6 @@ PrntCore:                   ; A = char; control codes executed
     JR Z,PC_DEL
     CP $09
     JR Z,PC_TAB
-    CP $20
-    JR C,PC_X               ; other control codes: ignore
     LD C,A
     CALL PRNT_C
     JR PC_X
@@ -1368,6 +1366,45 @@ IM_N:
     DJNZ IM_H
     JP (HL)
 
+; ---- Relocated CMT pre-leader + $09B3 FLGET implementation (into $08xx-$0945 gap) ----
+FLGET_E:                    ; $09B3: wait key with blinking cursor -> A=disp ($0D->$CD); preserves BC,DE,HL
+    LD A,1
+    CALL INKEY_E
+    CP $0D
+    JR Z,FG_CR
+    JP ADCN_I
+FG_CR:
+    LD A,$CD
+    RET
+
+IdleLow:                    ; ~1 s with WDATA low (leader silence)
+    PUSH BC
+    LD B,22
+IL_L:
+    PUSH BC
+    LD BC,6500
+    CALL DelayT
+    POP BC
+    DJNZ IL_L
+    POP BC
+    RET
+
+CmtWrPre:                   ; A = sync pulse count (40 or 20)
+    PUSH AF
+    CALL CmtMotorOn
+    CALL IdleLow
+    LD HL,10000
+    CALL WrZeros
+    POP AF
+    LD L,A
+    LD H,0
+    PUSH HL
+    CALL WrOnes
+    POP HL
+    CALL WrZeros
+    SCF
+    JP WrBit
+
 ; ---- read side ----
     DS $0946 - $, $FF
     ASSERT $ == $0946
@@ -1428,6 +1465,11 @@ RB_D:
     POP DE
     POP BC
     RET
+
+; ---- $09B3 FLGET entry (official 1Z-009B internal contract) ----
+    DS $09B3 - $, $FF
+    ASSERT $ == $09B3
+    JP FLGET_E
 
 RdByte:                     ; -> A = byte; self-syncs on start bit
     PUSH BC                 ; preserves BC, HL
@@ -1731,35 +1773,6 @@ WrBits:
     CALL BRKEY_E
     JP Z,CmtAbort
     JR WrBits
-
-; ---- $0B87-$0BB8 gap: IdleLow + CmtWrPre (39B <= 50B) ----
-IdleLow:                    ; ~1 s with WDATA low (leader silence)
-    PUSH BC
-    LD B,22
-IL_L:
-    PUSH BC
-    LD BC,6500
-    CALL DelayT
-    POP BC
-    DJNZ IL_L
-    POP BC
-    RET
-
-CmtWrPre:                   ; A = sync pulse count (40 or 20)
-    PUSH AF
-    CALL CmtMotorOn
-    CALL IdleLow
-    LD HL,10000
-    CALL WrZeros
-    POP AF
-    LD L,A
-    LD H,0
-    PUSH HL
-    CALL WrOnes
-    POP HL
-    CALL WrZeros
-    SCF
-    JP WrBit
 
 ; ---- 5Z001 BASIC internal character conversion contracts ($0BB9 / $0BCE) ----
     DS $0BB9 - $, $FF

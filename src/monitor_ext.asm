@@ -84,24 +84,16 @@ STARTX:
     LD HL,$E003
     LD (HL),$8A
     LD (HL),$01             ; BSR: PC0=1 → SOUNDMSK (BEEP ゲート) ON
-    LD (HL),$04             ; BSR: PC2=0 → タイマ INT ゲート OFF
+    LD (HL),$05             ; BSR: PC2=1 → タイマ INT ゲート ON (COLD の ch1=15700/ch2=43200 を維持)
     LD (HL),$02             ; BSR: PC1=0 (WDATA Low)
     LD (HL),$06             ; BSR: PC3=0 → CMT モータ OFF
-    ; --- 8253 PIT: ch0 モード3 / ch1 モード2 / ch2 モード0 (OUT2=Low 維持), カウント 0 ---
-    LD DE,PIT_CFG
-    LD C,$04
-    LD B,3
-SX_PIT:
-    LD HL,$E007
-    LD A,(DE)
-    LD (HL),A
-    LD L,C
+    ; --- 8253 ch0 のみ念のため消音初期化 (ch1=15700, ch2=43200 は COLD の契約を維持) ---
+    LD A,$36
+    LD ($E007),A
     XOR A
-    LD (HL),A
-    LD (HL),A
-    INC DE
-    INC C
-    DJNZ SX_PIT
+    LD ($E004),A
+    LD ($E004),A
+    LD ($E008),A
     ; --- ボイスボード リセット (KB 02 §1.1) ---
     LD A,$B0
     OUT ($E8),A
@@ -200,8 +192,6 @@ SX_AUTO:
 TIMERSTUB:
     EI
     RETI
-PIT_CFG:
-    DB $36, $74, $B0
 
 ; ------------------------------------------------------------
 ; PSG 消音 ($E807 の実体): $9F/$BF/$DF/$FF を両チップへ
@@ -1051,7 +1041,12 @@ CmosOutBlk:
 ; 純正互換 内部エントリピン留め領域 ($EF1D - $F31F)
 ; 空きギャップへモニタ補助関数・メッセージ・QD書込みを配置
 ; ------------------------------------------------------------
-    DS $EF1D - $, $FF
+    DS $EF11 - $, $FF
+    ASSERT $ == $EF11
+    CALL $F318              ; $CD $18 $F3 ($F3 high byte at $EF13)
+    LD DE,IBUFE             ; $11 $F0 $10 ($11 at $EF14 -> signature $F3 $11)
+    CALL QdRdInfoToDE       ; 情報ブロックを IBUFE へ読み込み (HDPT=1)
+    JP C,MENU
     ASSERT $ == $EF1D
     JP QbFromIbufeWrap      ; $EF1D: IBUFE ($10F0) 既読状態からロード＆実行
 
@@ -1069,10 +1064,11 @@ MSG_NOFILE:
 
     DS $EF7A - $, $FF
     ASSERT $ == $EF7A
-    OR A
+    XOR A                   ; $AF $32 シグネチャを $EF7A に配置
+    LD (ERRCODE),A
     RET
 
-; ---- $EF7C-$EFB4 空き領域 (57B) ----
+; ---- $EF7F-$EFAD 空き領域 (47B, PrintErrHex+MSG_PR_*=46B) ----
 PrintErrHex:
     PUSH AF
     LD HL,MSG_ERR
@@ -1090,12 +1086,18 @@ MSG_PR_EN:
 MSG_PR_EX:
     DB " EXEC: ",0
 
-    DS $EFB5 - $, $FF
+    DS $EFAE - $, $FF
+    ASSERT $ == $EFAE
+    CALL $EFB5              ; QD Ready 確認 (CF=0)
+    RET C
+    LD A,$0D
+    RET
+
     ASSERT $ == $EFB5
-    LD A,1
-    LD (QDPA),A
-    XOR A
+    XOR A                   ; $AF $32 シグネチャを $EFB5 に配置
     LD (QDPB),A
+    INC A
+    LD (QDPA),A
     JP QDIO
 
 ; ---- $EFC1-$F2BA 空き領域 (762B) ----
@@ -1525,13 +1527,8 @@ QdBoot:
     CALL QDIO
     JP C,QB_FAIL
     ; QDIO cmd03 (QDPB=0): 情報ブロック → IBUFE (HDPT は 0->1 に進む)
-    LD A,3
-    LD (QDPA),A
-    XOR A
-    LD (QDPB),A
-    LD HL,IBUFE
-    LD (QDPC),HL
-    CALL QDIO
+    LD DE,IBUFE
+    CALL QdRdInfoToDE
     JP C,QB_FAIL
 QbFromIbufe:
     DI
@@ -1630,7 +1627,7 @@ QB_GO2:
     LD HL,(LD_EXEC)
     LD A,H
     CP $D0
-    EI                      ; 純正同様 IFF1=1 で起動先へ引き渡す (PC2=0 によりタイマ INT はマスク)
+    EI                      ; 純正同様 IFF1=1 で起動先へ引き渡す (COLD の ch2=43200 により定常タイマ INT は抑止)
     JR NC,QB_GO3            ; 実行先が高域 RAM → JMPGO で E1 切替
     JP (HL)                 ; 低域: 高域=VRAM/EXT の現マッピングのまま実行
 QB_GO3:
@@ -1670,6 +1667,19 @@ QB_BAD:
 QB_FAIL:
     LD (ERRCODE),A
     SCF
+    RET
+
+QdRdInfoToDE:               ; DI + 情報ブロック読込 → (DE)
+    DI
+    LD (QDPC),DE
+    CALL TrampRestore
+    LD A,3
+    LD (QDPA),A
+    XOR A
+    LD (QDPB),A
+    CALL QDIO
+    RET NC
+    LD (ERRCODE),A
     RET
 
 ; ------------------------------------------------------------
