@@ -176,6 +176,20 @@ SAVE2_E:                    ; $0024: HL=data, BC=size
     JP LDAHL_E          ; $00E8 LDAHL
     DS $00EE - $, $FF
     JP LDHLA_E          ; $00EE LDHLA
+; ---- GETKY_E ($001B) placed in $00F1-$0107 gap (18B <= 23B) ----
+GETKY_E:                    ; $001B: preserves all but AF
+    PUSH BC
+    PUSH DE
+    PUSH HL
+    CALL GETKY_CORE
+    PUSH AF
+    LD BC,580               ; ~18,000 T-states (incl. ROM wait) matching 1Z-009B (~28,900 T total)
+    CALL DelayT
+    POP AF
+    POP HL
+    POP DE
+    POP BC
+    RET
     DS $0108 - $, $FF
 
 ; ---- utility entries (KB 02 section 3, "?" group) ----
@@ -808,15 +822,19 @@ SA_NEXT:
     POP BC
     RET
 
-GETKY_CORE:                 ; -> A = ASCII or 0; preserves all but AF
+GETKY_CORE:                 ; -> A = key code or 0 (ZF=1/CF=0 on none); preserves all but AF
     PUSH HL
     CALL ScanAll
     CP 71                   ; col 8 row 7 = BS ($08)
     JR NZ,GK_NBS
     LD A,$08
-    POP HL
-    RET
+    JR GK_RET
 GK_NBS:
+    CP 5                    ; col 0 row 5 = '=' ($3D)
+    JR NZ,GK_NEQ
+    LD A,'='
+    JR GK_RET
+GK_NEQ:
     CP 64                   ; col 8 (other) / col 9 / $FF -> 0
     JR NC,GK_NO
     LD HL,KEYTBL1
@@ -832,21 +850,13 @@ GK_T:
     INC H
 GK_R:
     LD A,(HL)
+GK_RET:
+    OR A                    ; Z=1 when A=0, Z=0 & C=0 when key pressed
     POP HL
     RET
 GK_NO:
     XOR A
     POP HL
-    RET
-
-GETKY_E:                    ; $001B: preserves all but AF
-    PUSH BC
-    PUSH DE
-    PUSH HL
-    CALL GETKY_CORE
-    POP HL
-    POP DE
-    POP BC
     RET
 
 BRKEY_E:                    ; $001E: ZF=1 when SHIFT+BREAK; preserves
@@ -866,7 +876,7 @@ KEYTBL1:
     DEFB 'H', 'G', 'F', 'E', 'D', 'C', 'B', 'A' ; col 4
     DEFB '8', '7', '6', '5', '4', '3', '2', '1' ; col 5
     DEFB '.', ',', '9', '0', ' ', '-', '^', $5C ; col 6
-    DEFB '/', $5C, $1D, $1C, $1F, $1E, $7F, $12 ; col 7 (cursors/DEL/INS)
+    DEFB '/', $5C, $14, $13, $11, $12, $60, $61 ; col 7 (cursors L/R/D/U, DEL/INS)
 SHFTBL:
     DEFB $0D, '*', '+', 0, 0, 0, 0, 0
     DEFB 0, 0, 0, '}', '{', '`', 'z', 'y'
@@ -875,7 +885,7 @@ SHFTBL:
     DEFB 'h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'
     DEFB '(', '&', $27, '%', '$', '#', '"', '!'
     DEFB '>', '<', ')', 0, ' ', '=', '~', '|'
-    DEFB '?', '_', $1D, $1C, $1F, $1E, $7F, $12
+    DEFB '?', '_', $14, $13, $11, $12, $15, $16
 
 INKEY_E:                    ; $0058: A = mode (0 / 1 / $FF)
     PUSH BC                 ; preserves all but AF
@@ -935,7 +945,7 @@ GW_L:
     CALL GETKY_CORE
     OR A
     JR Z,GW_R               ; non-character key: ignore
-    RET
+    JP GW_POST
 GW_BRK:
     LD A,$03
     RET
@@ -2345,6 +2355,20 @@ DACN_1B:                    ; Display codes $1B..$7F -> MZ-ASCII
     DEFB $5E,$3C,$5B,$F3,$5D,$40,$C9,$3E,$FC,$5C,$C6,$DF,$D0,$CE,$D3,$D2 ; 50-5F
     DEFB $FF,$21,$22,$23,$24,$25,$26,$27,$28,$29,$2B,$2A,$DE,$F6,$EB,$EA ; 60-6F
     DEFB $C3,$C5,$EF,$F0,$E4,$E7,$EE,$ED,$E0,$FD,$D8,$D5,$F2,$F9,$D9,$D6 ; 70-7F
+
+; ---- GETL DEL/INS filter placed in $0FEE-$0FFF tail gap (18B <= 18B) ----
+GW_POST:
+    LD C,A
+    LD A,(SCANKEY)
+    CP 62                   ; col 7 row 6 = DEL -> treat as BS without colliding with '`'
+    JR Z,GWP_DEL
+    CP 63                   ; col 7 row 7 = INS -> ignore without colliding with 'a'
+    JP Z,GW_R
+    LD A,C
+    RET
+GWP_DEL:
+    LD A,$08
+    RET
 
     DS $1000 - $, $FF       ; pad to exactly 4096 bytes
     ASSERT $ == $1000
