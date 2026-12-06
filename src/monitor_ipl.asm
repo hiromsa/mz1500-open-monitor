@@ -31,8 +31,7 @@ FRES    EQU $119D       ; KB SWRK: crafted F byte for CHKACC/TEST1 return
 TEMPW   EQU $119E       ; KB: tempo work (1-7)
 MUSOCT  EQU $119F       ; KB: music work - octave
 MUSLEN  EQU $11A0       ; KB: music work - default length
-MUSSEMI EQU $11A1       ; KB: music work - current semitone
-MUSVAL  EQU $11A2       ; KB: music work - current length value (0=default)
+MFM     EQU $11A1       ; MLDST/MUSIC 16-bit PIT ch0 divider work word
 KEYBM1  EQU $11A3       ; KB: key work
 KEYBUF  EQU $11A4       ; line input buffer (EXT INBUF shared)
 
@@ -84,7 +83,9 @@ KEYBUF  EQU $11A4       ; line input buffer (EXT INBUF shared)
     JP BEEP_E           ; $003E BEEP
     ASSERT $ == $0041
     JP TEMPO_E          ; $0041 TEMPO
-    DS $0047 - $, $FF
+    ASSERT $ == $0044
+    JP MLDST_E          ; $0044 MLDST
+    ASSERT $ == $0047
     JP MLDSP_E          ; $0047 MLDSP
     DS $0058 - $, $FF
     JP INKEY_E          ; $0058 INKEY$
@@ -1073,9 +1074,11 @@ I38_S:
     JP $1038
 
 ; =====================================================================
-; Sound: 8253 ch0 beeper (894886 Hz), audible gate = SOUNDMSK (PC0).
+; Sound: 8253 ch0 beeper (894886 Hz), gated by $E008 bit 0 (COLD/STARTX
+; keep PC0 SOUNDMSK enabled).
 ; =====================================================================
-TEMPO_E:                    ; $0041: A = tempo 1-7 (clamped)
+TEMPO_E:                    ; $0041: A = tempo 1-7; stores 8-A in TEMPW
+    PUSH AF
     CP 1
     JR NC,TP_1
     LD A,1
@@ -1084,372 +1087,226 @@ TP_1:
     JR C,TP_2
     LD A,7
 TP_2:
+    PUSH BC
+    LD B,A
+    LD A,8
+    SUB B
+    POP BC
     LD (TEMPW),A
+    POP AF
     RET
 
-MLDSP_E:                    ; $0047: stop music / silence beeper
-    LD A,$00                ; BSR reset PC0: SOUNDMSK off
-    LD ($E003),A
-    LD A,$36                ; ch0: mode 3
+MLDST_E:                    ; $0044: start ch0 from (MFM); out: HL=$E004, A=1
+    LD A,$36                ; preserves BC, DE, IX, IY
     LD ($E007),A
-    LD A,$FF
+    LD HL,(MFM)
+    JP SND_ON_I
+
+MLDSP_E:                    ; $0047: silence ch0 via mode 3 + zero + gate0 OFF
+    LD A,$36                ; out: A=0, ZF=1; preserves BC, DE, HL, IX, IY
+    LD ($E007),A
+    XOR A
     LD ($E004),A
     LD ($E004),A
+    LD ($E008),A
     RET
 
-BEEP_E:                     ; $003E: ~1 kHz, ~0.125 s; preserves all but AF
+BEEP_E:                     ; $003E: ~880 Hz, ~0.125 s; preserves all but AF
     PUSH BC
     PUSH DE
     PUSH HL
-    LD A,$36
-    LD ($E007),A
-    LD A,$7F                ; 895 = $037F -> ~1000 Hz
-    LD ($E004),A
-    LD A,$03
-    LD ($E004),A
-    LD A,$01                ; BSR set PC0: sound on
-    LD ($E003),A
+    LD HL,$03F8
+    LD (MFM),HL
+    CALL MLDST_E
     LD B,8                  ; 8 tempo toggles (32 Hz) = 0.125 s
     LD A,($E008)
-    AND $05               ; tempo signal: KB says bit 2, the emulator implements bit 0 - poll both
+    AND $05                 ; tempo signal: KB says bit 2, the emulator implements bit 0 - poll both
     LD C,A
 BE_L:
     LD A,($E008)
-    AND $05               ; tempo signal: KB says bit 2, the emulator implements bit 0 - poll both
+    AND $05                 ; tempo signal: KB says bit 2, the emulator implements bit 0 - poll both
     CP C
     JR Z,BE_L
     LD C,A
     DJNZ BE_L
-    LD A,$00                ; BSR reset PC0: sound off
-    LD ($E003),A
+    CALL MLDSP_E
     POP HL
     POP DE
     POP BC
     RET
 
 ; =====================================================================
-; MUSIC ($0030): blocking MML player on the beeper.
-; Supports CDEFGAB, #/+/-/R, O, <, >, L, T, length digits, '.' dotted.
-; Other characters are skipped. Ends on $0D or $00. SHIFT+BREAK aborts.
-; Timing unit: $E008 bit2 toggles (32 Hz). Quarter-note toggles by
-; tempo 1-7 are defined in QTBL.
+; MUSIC ($0030): blocking MML player on the 8253 ch0 beeper.
+; Notes A-G, Rest R, one-shot prefixes # (sharp), +/$D7 (oct+), -/$CF (oct-),
+; optional suffix length digit '0'..'9' (DURTBL * TEMPW toggles, default '0').
+; Terminates on $0D or $C8. SHIFT+BREAK aborts with CF=1. Preserves BC,DE,HL,IX,IY.
 ; =====================================================================
-ParseNum:                   ; DE -> digits; -> A = value, DE advanced
-    PUSH BC                 ; preserves BC, HL
-    LD C,0
-PN_L:
+ParseDur:                   ; -> A = 0..9 (advances DE if digit at (DE)); updates $119F
     LD A,(DE)
     SUB '0'
-    JR C,PN_X
+    JR C,PD_Z
     CP 10
-    JR NC,PN_X
-    LD B,A
-    LD A,C
-    ADD A,A
-    ADD A,A
-    ADD A,C
-    ADD A,A                 ; A = C * 10
-    ADD A,B
-    LD C,A
+    JR NC,PD_Z
     INC DE
-    JR PN_L
-PN_X:
-    LD A,C
-    POP BC
+    JR PD_S
+PD_Z:
+    XOR A
+PD_S:
+    LD (MUSOCT),A
     RET
 
-ParseLen:                   ; optional length digits + '.' at (DE)
-    LD A,(DE)
-    CP '0'
-    JR C,PL_DOT
-    CP '9'+1
-    JR NC,PL_DOT
-    CALL ParseNum
-    LD (MUSVAL),A
-PL_DOT:
-    LD A,(DE)
-    CP '.'
-    RET NZ
-    LD A,1
-    LD (MUSFLG),A
-    INC DE
-    RET
-
-NoteTicks:                  ; -> A = toggle count for MUSVAL/MUSLEN
-    LD A,(TEMPW)
-    CP 1
-    JR C,NT_T4
-    CP 8
-    JR C,NT_TOK
-NT_T4:
-    LD A,4
-NT_TOK:
-    DEC A
-    LD HL,QTBL
+WaitNote:                   ; reads dur idx (0..9) from (MUSOCT) -> CF=1 on BREAK
+    LD A,(MUSOCT)
+    LD HL,DURTBL
     ADD A,L
     LD L,A
-    JR NC,NT_1
+    JR NC,WN_1
     INC H
-NT_1:
-    LD A,(HL)
-    LD C,A                  ; C = quarter-note ticks
-    LD A,(MUSVAL)
-    OR A
-    JR NZ,NT_2
-    LD A,(MUSLEN)
-NT_2:
-    OR A
-    JR NZ,NT_3
-    LD A,4                  ; guard: value 0 treated as 4
-NT_3:
-    LD B,A
-    LD A,C
-    ADD A,A
-    ADD A,A                 ; A = quarter ticks * 4 (<= 192)
-    LD C,0
-NT_D:                       ; divide by B (note value)
-    CP B
-    JR C,NT_DD
-    SUB B
-    INC C
-    JR NT_D
-NT_DD:
-    LD A,C
-    OR A
-    JR NZ,NT_DOT
-    INC A                   ; minimum 1 tick
-    LD C,A
-NT_DOT:
-    LD A,(MUSFLG)
-    OR A
-    JR Z,NT_X
-    LD A,C
-    SRL A                   ; dotted: + 1/2
-    ADD A,C
-    LD C,A
-NT_X:
-    LD A,C
-    RET
-
-WaitTicks:                  ; A = toggles to wait; CF=1 on BREAK
-    OR A
-    RET Z                   ; CF=0 (from OR)
-    LD B,A
+WN_1:
+    LD C,(HL)               ; C = base toggles (2..64)
+    LD A,(TEMPW)
+    DEC A
+    CP 7
+    JR C,WN_2
+    LD A,3                  ; guard invalid/0 -> tempo 4
+WN_2:
+    INC A
+    LD B,A                  ; B = TEMPW (1..7)
     LD A,($E008)
-    AND $05               ; tempo signal: KB says bit 2, the emulator implements bit 0 - poll both
-    LD C,A
-WT_L:
+    AND $05                 ; tempo signal: KB says bit 2, emulator uses bit 0
+    LD H,A
+WN_OUT:
+    LD L,C
+WN_IN:
     CALL BRKEY_E
-    JR Z,WT_BRK
+    JR Z,WN_BRK
     LD A,($E008)
-    AND $05               ; tempo signal: KB says bit 2, the emulator implements bit 0 - poll both
-    CP C
-    JR Z,WT_L
-    LD C,A
-    DJNZ WT_L
+    AND $05
+    CP H
+    JR Z,WN_IN
+    LD H,A
+    DEC L
+    JR NZ,WN_IN
+    DJNZ WN_OUT
     OR A                    ; CF=0
     RET
-WT_BRK:
+WN_BRK:
     SCF
     RET
 
-PlayNote:                   ; play MUSSEMI at MUSOCT; CF=1 on BREAK
-    LD A,(MUSSEMI)
-    LD C,A
-    LD A,(MUSOCT)
-    LD B,A
-    LD A,C
-    CP 12
-    JR C,PN_NEG
-    SUB 12                  ; e.g. B# -> C of next octave
-    LD C,A
-    INC B
-PN_NEG:
-    BIT 7,A
-    JR Z,PN_O2
-    ADD A,12                ; e.g. Cb -> B of previous octave
-    LD C,A
-    DEC B
-PN_O2:                      ; clamp octave 1-8
-    LD A,B
-    CP 1
-    JR NC,PN_O3
-    LD B,1
-PN_O3:
-    CP 9
-    JR C,PN_O4
-    LD B,8
-PN_O4:
-    LD A,C
-    ADD A,A                 ; semitone * 2
-    LD HL,NOTEDIV
-    ADD A,L
-    LD L,A
-    JR NC,PN_5
-    INC H
-PN_5:
-    LD E,(HL)
-    INC HL
-    LD D,(HL)               ; DE = octave-4 divider
-    LD A,B
-    CP 4
-    JR Z,PN_SET
-    JR C,PN_LT
-    SUB 4
-    LD B,A
-PN_SR:
-    SRL D
-    RR E
-    DJNZ PN_SR
-    JR PN_SET
-PN_LT:
-    LD A,4
-    SUB B
-    LD B,A
-PN_SL:
-    SLA E
-    RL D
-    DJNZ PN_SL
-PN_SET:
-    LD A,$36                ; ch0: mode 3
-    LD ($E007),A
-    LD A,E
-    LD ($E004),A
-    LD A,D
-    LD ($E004),A
-    LD A,$01                ; BSR set PC0: sound on
-    LD ($E003),A
-    CALL NoteTicks
-    CALL WaitTicks          ; CF=1 on BREAK
-    PUSH AF
-    LD A,$00                ; BSR reset PC0: sound off
-    LD ($E003),A
-    POP AF
-    RET
-
-MUSIC_E:                    ; $0030: DE = data; preserves nothing
-    LD A,4
-    LD (MUSOCT),A
-    LD A,4
-    LD (MUSLEN),A
+MUSIC_E:                    ; $0030: DE = MML string; preserves BC, DE, HL, IX, IY
+    PUSH BC
+    PUSH DE
+    PUSH HL
+    LD BC,0                 ; B = one-shot oct shift (0/+1/$FF), C = one-shot sharp (0/1)
 MU_LP:
     CALL BRKEY_E
-    JP Z,MU_END
+    JP Z,MU_ABT
     LD A,(DE)
     INC DE
-    OR A
-    JP Z,MU_END
     CP $0D
-    JP Z,MU_END
+    JP Z,MU_DONE
+    CP $C8
+    JP Z,MU_DONE
+    CP '#'
+    JR Z,MU_SHP
+    CP '+'
+    JR Z,MU_UPO
+    CP $D7
+    JR Z,MU_UPO
+    CP '-'
+    JR Z,MU_DNO
+    CP $CF
+    JR Z,MU_DNO
     CP 'R'
-    JP Z,MU_REST
-    CP 'O'
-    JP Z,MU_OCT
-    CP '<'
-    JP Z,MU_UP
-    CP '>'
-    JP Z,MU_DN
-    CP 'L'
-    JP Z,MU_LEN
-    CP 'T'
-    JP Z,MU_TMP
+    JR Z,MU_RST
     CP 'A'
-    JP C,MU_LP              ; below 'A': ignore
+    JR C,MU_LP
     CP 'H'
-    JP NC,MU_LP             ; 'H' and above: ignore
+    JR NC,MU_LP
     SUB 'A'                 ; note A-G
     LD HL,NOTETBL7
     ADD A,L
     LD L,A
-    JR NC,MN_1
+    JR NC,MU_N1
     INC H
-MN_1:
+MU_N1:
     LD A,(HL)
-    LD (MUSSEMI),A
-    XOR A
-    LD (MUSVAL),A
-    LD (MUSFLG),A
-    LD A,(DE)               ; accidental?
-    CP '#'
-    JR Z,MN_SH
-    CP '+'
-    JR Z,MN_SH
-    CP '-'
-    JR Z,MN_FL
-    JR MN_LEN
-MN_SH:
-    LD A,(MUSSEMI)
-    INC A
-    LD (MUSSEMI),A
-    INC DE
-    JR MN_LEN
-MN_FL:
-    LD A,(MUSSEMI)
-    DEC A
-    LD (MUSSEMI),A
-    INC DE
-MN_LEN:
-    CALL ParseLen
-    CALL PlayNote
-    JP C,MU_END
-    JP MU_LP
-MU_REST:
-    XOR A
-    LD (MUSVAL),A
-    LD (MUSFLG),A
-    CALL ParseLen
-    CALL NoteTicks
-    CALL WaitTicks
-    JP C,MU_END
-    JP MU_LP
-MU_OCT:
-    LD A,(DE)
-    SUB '0'
-    JP C,MU_LP              ; not a digit: ignore the 'O'
-    CP 9
-    JP NC,MU_LP
-    LD (MUSOCT),A
-    INC DE
-    JP MU_LP
-MU_UP:
-    LD A,(MUSOCT)
-    CP 8
-    JP NC,MU_LP
-    INC A
-    LD (MUSOCT),A
-    JP MU_LP
-MU_DN:
-    LD A,(MUSOCT)
-    CP 1
-    JP Z,MU_LP
-    DEC A
-    LD (MUSOCT),A
-    JP MU_LP
-MU_LEN:
-    CALL ParseNum
+    ADD A,C                 ; + sharp -> 0..12
+    ADD A,A                 ; * 2
+    LD HL,NOTEDIV
+    ADD A,L
+    LD L,A
+    JR NC,MU_N2
+    INC H
+MU_N2:
+    LD A,(HL)
+    INC HL
+    LD H,(HL)
+    LD L,A                  ; HL = middle-octave divider
+    LD A,B
     OR A
-    JP Z,MU_LP
-    LD (MUSLEN),A
-    JP MU_LP
-MU_TMP:
-    CALL ParseNum
-    OR A
-    JP Z,MU_LP
-    CP 8
-    JP NC,MU_LP
-    LD (TEMPW),A
-    JP MU_LP
-MU_END:
+    JR Z,MU_O0
+    BIT 7,A
+    JR NZ,MU_ODN
+    SRL H                   ; +1 octave: divider / 2
+    RR L
+    JR MU_O0
+MU_ODN:
+    ADD HL,HL               ; -1 octave: divider * 2
+MU_O0:
+    LD (MFM),HL
+    CALL ParseDur
+    PUSH DE
+    CALL MLDST_E
+    CALL WaitNote
     CALL MLDSP_E
+    POP DE
+    LD BC,0
+    JR C,MU_ABT
+    JP MU_LP
+MU_SHP:
+    LD C,1
+    JR MU_LP
+MU_UPO:
+    LD B,1
+    JR MU_LP
+MU_DNO:
+    LD B,$FF
+    JR MU_LP
+MU_RST:
+    LD HL,0
+    LD (MFM),HL
+    CALL ParseDur
+    PUSH DE
+    CALL MLDSP_E
+    CALL WaitNote
+    POP DE
+    LD BC,0
+    JR C,MU_ABT
+    JP MU_LP
+MU_DONE:
+    CALL MLDSP_E            ; out: A=0, ZF=1, CF=0
+    POP HL
+    POP DE
+    POP BC
+    RET
+MU_ABT:
+    CALL MLDSP_E
+    SCF
+    POP HL
+    POP DE
+    POP BC
     RET
 
 NOTETBL7:                   ; semitone base for A,B,C,D,E,F,G
     DEFB 9, 11, 0, 2, 4, 5, 7
-NOTEDIV:                    ; octave-4 dividers, 8253 clock 894886 Hz
-    DEFW 3420, 3228, 3047, 2876, 2715, 2563
-    DEFW 2419, 2283, 2155, 2034, 1920, 1812
-QTBL:                       ; quarter-note toggles (32 Hz) by tempo 1-7
-    DEFB 48, 40, 34, 28, 24, 20, 16
+NOTEDIV:                    ; middle-octave dividers (894886 Hz), C..#B (13 words)
+    DEFW 3420, 3228, 3048, 2876, 2716, 2564
+    DEFW 2420, 2284, 2156, 2032, 1920, 1812
+    DEFW 1712
+DURTBL:                     ; base tempo-unit toggles (32 Hz edges) for '0'..'9'
+    DEFB 2, 4, 6, 8, 12, 16, 24, 32, 48, 64
 
 ; =====================================================================
 ; CMT (cassette): read/write routines (motor/abort helpers at $005B)

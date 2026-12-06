@@ -141,6 +141,13 @@ SX_WK:
     LD ($1038),A
     LD HL,TIMERSTUB
     LD ($1039),HL
+    ; --- サウンド / 音楽ワーク初期値 (純正モニタ初期契約) ---
+    LD A,$04
+    LD ($119E),A            ; TEMPW = 4
+    LD A,$02
+    LD ($11A0),A            ; default work = 2
+    LD HL,$03F8
+    LD ($11A1),HL           ; MFM default = $03F8 (~880 Hz)
     ; --- 終了スタブを RAM に配置 ---
     CALL TrampRestore
     LD HL,$1200
@@ -1504,6 +1511,7 @@ QdStartRead:
 ; 失敗時は CF=1 で戻る (ERRCODE 設定済み)。成功時は戻らない。
 ; ------------------------------------------------------------
 QdBoot:
+    DI
     CALL TrampRestore
     ; QDIO cmd05: ヘッダポイントクリア
     LD A,5
@@ -1526,6 +1534,7 @@ QdBoot:
     CALL QDIO
     JP C,QB_FAIL
 QbFromIbufe:
+    DI
     ; 情報ブロック解析
     LD HL,(IBUFE+$14)       ; サイズ
     LD A,H
@@ -1621,6 +1630,7 @@ QB_GO2:
     LD HL,(LD_EXEC)
     LD A,H
     CP $D0
+    EI                      ; 純正同様 IFF1=1 で起動先へ引き渡す (PC2=0 によりタイマ INT はマスク)
     JR NC,QB_GO3            ; 実行先が高域 RAM → JMPGO で E1 切替
     JP (HL)                 ; 低域: 高域=VRAM/EXT の現マッピングのまま実行
 QB_GO3:
