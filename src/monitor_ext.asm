@@ -888,9 +888,9 @@ MSG_BANNER:
     DB 13,0
 MSG_MENU2:
     DB 13
-    DB " [F] floppy disk",13,13
-    DB " [Q] quick disk",13,13
-    DB " [C] cassette tape",13,13
+    DB " [F] floppy disk",13
+    DB " [Q] quick disk",13
+    DB " [C] cassette tape",13
     DB " [M] monitor",13,13,0
 MSG_LOAD:
     DB "IPL is loading ",0
