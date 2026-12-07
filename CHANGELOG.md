@@ -8,6 +8,8 @@
 
 ### Changed
 - 用途やソフトウェアによって純正モニタとの非互換・未対応が残る現状を明示するため、バージョン表記をベータ版（`0.4.1-beta`）へ移行し、`README.md` / `docs/COMPATIBILITY.md` に注意書きを追記
+- モニタ機能（`[M]`）の UI・操作性を純正（`9Z-502M`）準拠に刷新：突入時の画面クリア＆1行タイトル表示、白/青 `$71`・スペース無しの `*` プロンプト、`IPL.ROM` の `GETL`/`GETKY`/`PRNT`/`INKEY$` 統合による点滅カーソル・デバウンス・小文字コマンド対応、`*D` 20行（`$A0`B）スペース区切り表示、`*M` の `Shift+BREAK` 終了、`*QD` / `*QF` / `*QS` / `*S` プロンプト・結果・エラー表示（`QD:Not ready` / `QD:Write protect` / `OK!`）を統一
+- `IPL.ROM` のキー走査（`ScanAll` / `GETKY_CORE` / `BrkQuick` / `GL_WAIT`）で `SHIFT` 押下中の同一列内 `CTRL` / `BREAK (0x08)` スキャンおよび `Shift+BREAK (0x08)` による中断検出を修正
 - ブートメニューの配色（青背景・白文字 `$71`）、小文字表記・`status :` 表示、メニュー選択起動時の画面クリアおよび `"IPL is loading "` 出力位置・書式を改善（自動ブート時はタイトル非表示）
 - `IPL.ROM` のキー入力（`GETKY` デバウンス・文字コード、`BRKEY` 高速パス）、サウンド／タイマゲート（`MUSIC`/`TEMPO`/`MLDST`/`MLDSP`/`BEEP`/`DURTBL`）、表示（`PRNT_C`/`PRNT_E`/`PRNTT`）の互換性を改善
 - `EXT.ROM` の `QDIO` ブロック読み飛ばし FIFO オーバーラン対策、QD ブート引き渡しレジスタ契約（`BC=$0300`, `DE=$10F1`, `A=0`）、および互換ピン留め（`$EEFB`, `$EF85 QdFindInfo`）を追加

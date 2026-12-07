@@ -138,15 +138,22 @@ BrkQuick:                   ; -> ZF=1 if SHIFT+BREAK; preserves all except AF
 BQ_D1:
     DJNZ BQ_D1
     LD A,($E001)
+    LD C,A
     AND $01
     JR NZ,BQ_NO
+    BIT 7,C                 ; col 8 bit7 = BREAK (0x08)
+    JR Z,BQ_YES
     LD A,9
     LD ($E000),A
     LD B,6
 BQ_D2:
     DJNZ BQ_D2
     LD A,($E001)
-    AND $80
+    AND $80                 ; col 9 bit7 = BREAK/F1 (0x70)
+    POP BC
+    RET
+BQ_YES:
+    XOR A
     POP BC
     RET
 BQ_NO:
@@ -771,6 +778,7 @@ SA_ROW:
     LD A,E
     AND $01
     JR Z,SA_FND
+SA_NXTR:
     SRL E
     INC B
     LD A,B
@@ -783,16 +791,16 @@ SA_FND:                     ; skip modifier positions (8,0) (8,6) (9,7)
     JR NZ,SA_R1
     LD A,B
     OR A
-    JR Z,SA_NEXT
+    JR Z,SA_NXTR
     CP 6
-    JR Z,SA_NEXT
+    JR Z,SA_NXTR
 SA_R1:
     LD A,C
     CP 9
     JR NZ,SA_REC
     LD A,B
     CP 7
-    JR Z,SA_NEXT
+    JR Z,SA_NXTR
 SA_REC:
     LD A,(SCANKEY)
     CP $FF
@@ -817,9 +825,13 @@ SA_NEXT:
 GETKY_CORE:                 ; -> A = key code or 0 (ZF=1/CF=0 on none); preserves all but AF
     PUSH HL
     CALL ScanAll
-    CP 71                   ; col 8 row 7 = BS ($08)
+    CP 71                   ; col 8 row 7 = BREAK / BS
     JR NZ,GK_NBS
+    LD A,(KBFLG)
+    AND $01
     LD A,$08
+    JR Z,GK_RET
+    LD A,$03                ; SHIFT + BREAK (0x08) -> $03
     JR GK_RET
 GK_NBS:
     CP 5                    ; col 0 row 5 = '=' ($3D)
@@ -916,20 +928,26 @@ IK_X:
 
 ; GETL wait: fresh press with cursor blink. -> A = char, $03 = BREAK.
 GL_WAIT:
-GW_R:                       ; first make sure no key is held
+GW_R:                       ; first make sure no key (nor SHIFT+BREAK) is held
     CALL CurBlink
     CALL ScanAll
     CP $FF
     JR NZ,GW_R
+    LD A,(KBFLG)
+    AND $05
+    CP $05
+    JR Z,GW_R
 GW_L:
     CALL CurBlink
     CALL ScanAll
-    CP $FF
-    JR Z,GW_L
+    LD C,A
     LD A,(KBFLG)
     AND $05
     CP $05
     JR Z,GW_BRK
+    LD A,C
+    CP $FF
+    JR Z,GW_L
     CALL GETKY_CORE
     OR A
     JR Z,GW_R               ; non-character key: ignore

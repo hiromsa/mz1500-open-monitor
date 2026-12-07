@@ -32,7 +32,7 @@ QMAX    EQU $1146           ; 格納上限 (word)
 QSTORD  EQU $1148           ; 格納済みバイト数 (word)
 INBUF   EQU $11A4           ; キーボード入力バッファ (KEYBUF 領域)
 ; 自前ワーク ($11D0-$11EF)
-CURSOR  EQU $11D0           ; テキスト VRAM カーソル (word)
+; 画面カーソルは IPL 標準 PCURX/PCURY ($1171/$1172) に統合
 BOOTDEV EQU $11D2           ; 起動デバイス文字
 FDCYL   EQU $11D3           ; FD 現在シリンダ ($FF=不明)
 TMPW    EQU $11D4           ; 汎用 word
@@ -50,7 +50,6 @@ LD_EXEC EQU $11EA           ; スタブ用: 実行アドレス (word)
 LD_FLG  EQU $11EC           ; スタブ用: bit0=E0も適用, bit1=$0000特例
 LD_SOFF EQU $11ED           ; スタブ用: FD 初回セクタ内オフセット
 ERRCODE EQU $11EE           ; 最後のエラーコード (0=なし)
-CURATTR EQU $11EF           ; 現在の文字属性 ($D800用, 既定=$71)
 DEFATTR EQU $71             ; 既定の文字属性 (白文字/青背景)
 STUB    EQU $1040           ; RAM トランポリンの配置先
 TRAMP   EQU $1040           ; OUT (E1) → LDIR → OUT (E3) → RET
@@ -151,12 +150,13 @@ SX_WK:
     LD BC,PCGCLR_LEN
     LDIR
     CALL $C000
-    ; --- 起動キー走査 (約0.4秒の窓) ---
+    ; --- 起動キー走査 (約0.4秒の窓, IPL GETKY 使用) ---
     LD B,40
 SX_KEY:
-    CALL ScanKey
+    CALL $001B              ; GETKY (BC保存)
+    CALL UpCase
     CP 'M'
-    JP Z,CMDLP
+    JP Z,MonEnter
     CP 'Q'
     JR Z,SX_QD
     CP 'C'
@@ -248,24 +248,11 @@ PCGCLR_END:
 PCGCLR_LEN EQU PCGCLR_END - PCGCLR_SRC
 
 ; ------------------------------------------------------------
-; 画面クリア: テキスト/PCGコード = $00, アトリビュート = DEFATTR ($71)
+; 画面クリア: IPL PRNT ($0C = CLS) で $D000/$D800($71)/PCURX,Y 初期化
 ; ------------------------------------------------------------
 CLS:
-    LD HL,$D000
-    LD DE,$D001
-    LD BC,2047
-    LD (HL),0
-    LDIR
-    LD HL,$D800
-    LD DE,$D801
-    LD BC,2047
-    LD (HL),DEFATTR
-    LDIR
-    LD HL,$D000
-    LD (CURSOR),HL
-    LD A,DEFATTR
-    LD (CURATTR),A
-    RET
+    LD A,$0C
+    JP $0012
 
 ; ------------------------------------------------------------
 ; 遅延: BC 回ループ (約26T/回)。BC は破壊される
@@ -278,40 +265,42 @@ DELAY:
     RET
 
 ; ------------------------------------------------------------
-; 文字出力: A = ASCII → 表示コード変換してカーソル位置へ
+; 文字出力: A = ASCII → IPL PRNT ($0012) 経由で表示
+;   'a'..'z' は $D800 側属性 bit7 ($F1) を立て小文字バンク出力
 ; ------------------------------------------------------------
 PutCh:
-    PUSH HL
-    PUSH AF
-    PUSH BC
-    LD C,0                  ; 属性ビット7 ($80: 小文字/カナ側フォント, $00: 通常)
     CP 'a'
-    JR C,PC_ADCN
+    JP C,$0012
     CP 'z'+1
-    JR NC,PC_ADCN
-    SUB $60                 ; 'a'-'z' → $01-$1A
-    LD C,$80
-    JR PC_PUT
-PC_ADCN:
-    CALL $0BB9              ; ?ADCN: ASCII → MZ 表示コード
-PC_PUT:
-    LD HL,(CURSOR)
-    LD (HL),A
-    SET 3,H                 ; $D0xx -> $D8xx (属性VRAM)
-    LD A,(CURATTR)
-    OR C
-    LD (HL),A
-    RES 3,H
-    INC HL
-    LD (CURSOR),HL
+    JP NC,$0012
+    PUSH HL
     PUSH DE
-    LD DE,$D3E8             ; 画面末尾 ($D000 + 40*25)
-    OR A
-    SBC HL,DE
-    POP DE
-    CALL NC,ScrollUp
-    POP BC
+    PUSH AF
+    LD A,($1172)            ; PCURY
+    LD L,A
+    LD H,0
+    ADD HL,HL               ; *2
+    ADD HL,HL               ; *4
+    ADD HL,HL               ; *8
+    LD D,H
+    LD E,L
+    ADD HL,HL               ; *16
+    ADD HL,HL               ; *32
+    ADD HL,DE               ; *40
+    LD A,($1171)            ; PCURX
+    ADD A,L
+    LD L,A
+    JR NC,PC_NC
+    INC H
+PC_NC:
+    LD DE,$D800
+    ADD HL,DE
+    LD (HL),DEFATTR | $80   ; $F1 (白文字/青背景 + 小文字ページ)
     POP AF
+    SUB $20                 ; 'a'..'z' -> 'A'..'Z'
+    CALL $0012              ; PRNT
+    ADD A,$20
+    POP DE
     POP HL
     RET
 
@@ -374,112 +363,16 @@ QFI_OK:
 EXT_QDBOOT:
     JP QdBootMenu
 
-; 改行: カーソルを次の行頭へ
+; 改行: IPL CR1 ($0006)
 NewLine:
-    PUSH AF
-    PUSH HL
-    PUSH DE
-    PUSH BC
-    LD HL,(CURSOR)
-    LD DE,$D000
-    XOR A
-    SBC HL,DE               ; HL = オフセット
-    LD B,0
-NL_L:
-    LD A,H
-    OR A
-    JR NZ,NL_SUB            ; HL >= 256 なら 40 以上確定
-    LD A,L
-    CP 40
-    JR C,NL_DONE            ; HL < 40 で現在行が確定
-NL_SUB:
-    LD A,L
-    SUB 40
-    LD L,A
-    JR NC,NL_NC
-    DEC H
-NL_NC:
-    INC B
-    JR NL_L
-NL_DONE:
-    INC B                   ; 次の行 (1-25)
-    LD A,B
-    CP 25
-    JR C,NL_LOC
-    CALL ScrollUp
-    JR NL_ATTR
-NL_LOC:
-    LD HL,0
-    LD DE,40
-NL_MUL:
-    ADD HL,DE
-    DJNZ NL_MUL
-    LD DE,$D000
-    ADD HL,DE
-    LD (CURSOR),HL
-NL_ATTR:
-    LD A,DEFATTR
-    LD (CURATTR),A
-    POP BC
-    POP DE
-    POP HL
-    POP AF
-    RET
+    JP $0006
 
-; 1行上スクロール (24行分を1行上へコピーし最下行をクリア)
-ScrollUp:
-    PUSH AF
-    PUSH BC
-    PUSH DE
-    PUSH HL
-    LD HL,$D028
-    LD DE,$D000
-    LD BC,960
-    LDIR
-    LD HL,$D3C0
-    LD B,40
-SU_C1:
-    LD (HL),$00
-    INC HL
-    DJNZ SU_C1
-    LD HL,$D828
-    LD DE,$D800
-    LD BC,960
-    LDIR
-    LD HL,$DBC0
-    LD B,40
-SU_C2:
-    LD (HL),DEFATTR
-    INC HL
-    DJNZ SU_C2
-    LD HL,$D3C0
-    LD (CURSOR),HL
-    POP HL
-    POP DE
-    POP BC
-    POP AF
-    RET
-
-; 文字列出力: HL = ASCII 文字列 (0 終端, 13=改行, $10+attr=色変更)
+; 文字列出力: HL = ASCII 文字列 (0 終端, 13=改行)
 PrintStr:
     LD A,(HL)
     OR A
     RET Z
-    CP 13
-    JR Z,PS_NL
-    CP $10
-    JR Z,PS_ATTR
     CALL PutCh
-    INC HL
-    JR PrintStr
-PS_NL:
-    CALL NewLine
-    INC HL
-    JR PrintStr
-PS_ATTR:
-    INC HL
-    LD A,(HL)
-    LD (CURATTR),A
     INC HL
     JR PrintStr
 
@@ -518,6 +411,12 @@ PrintHex16:
     POP HL
     RET
 
+; アドレス + スペース1文字出力 (純正 D/M 準拠)
+PrintAddrSp:
+    CALL PrintHex16
+    LD A,' '
+    JP $0012
+
 ; " LOADING : <NAME>\r" 出力: HL = 名前先頭 (17B)
 PrintLoadingName:
     PUSH HL
@@ -553,76 +452,29 @@ PN_L:
     RET
 
 ; ------------------------------------------------------------
-; キーボード走査: 押されているキーの ASCII を A に返す (なし=0)
-; 8255 Port A に列番号、Port B から行 (アクティブ Low) を読む
+; キー押し待ち (離鍵待ち→新規押下待ち, カーソル点滅なし): A = 大文字化 ASCII
 ; ------------------------------------------------------------
-ScanKey:
-    PUSH BC
-    PUSH HL                 ; HL は呼び出し側 (ReadLine 等) が保持するため保存
-    PUSH DE                 ; DE も同様に保存 (E を作業用に使うため)
-    LD C,0                  ; 列
-SK_COL:
-    LD A,C
-    LD ($E000),A
-    LD B,8                  ; 信号安定待ち (実機配慮)
-SK_W:
-    DJNZ SK_W
-    LD A,($E001)
-    CP $FF
-    JR NZ,SK_HIT
-    INC C
-    LD A,C
-    CP 9
-    JR NZ,SK_COL
-    XOR A
-    POP DE
-    POP HL
-    POP BC
-    RET
-SK_HIT:
-    LD E,A                  ; 読みバイトを E に退避 (A は比較で使うため)
-    LD B,0                  ; 行
-SK_ROW:
-    SRL E
-    JR NC,SK_FOUND          ; 0 ビット = 押下
-    INC B
-    LD A,B
-    CP 8
-    JR NZ,SK_ROW
-    XOR A
-    POP DE
-    POP HL
-    POP BC
-    RET
-SK_FOUND:
-    LD A,C
-    ADD A,A
-    ADD A,A
-    ADD A,A                 ; A = 列*8
-    ADD A,B                 ; A = 列*8+行
-    LD HL,KEYTBL
-    LD D,0
-    LD E,A
-    ADD HL,DE
-    LD A,(HL)
-    POP DE
-    POP HL
-    POP BC
-    RET
-; ---- KEYTBL は $F9xx 領域へ移動 ----
-
-; キー押し待ち (押して離すまで): A = ASCII
 GetKey:
-    CALL ScanKey
+    CALL $001B              ; GETKY
     OR A
-    JR Z,GetKey
-    LD B,A
-GK_REL:
-    CALL ScanKey
+    JR NZ,GetKey
+GK_WAIT:
+    CALL $001B
     OR A
-    JR NZ,GK_REL
-    LD A,B
+    JR Z,GK_WAIT
+UpCase:
+    CP 'a'
+    RET C
+    CP 'z'+1
+    RET NC
+    SUB $20
     RET
+
+; カーソル点滅付き 1キー待ち (IPL INKEY$ mode=$FF): A = 大文字化 ASCII
+GetKeyCur:
+    LD A,$FF
+    CALL $0058
+    JR UpCase
 
 ; ------------------------------------------------------------
 ; メニュー (メディア無し / エラー時)
@@ -670,7 +522,7 @@ MENU_K:
     CP 'C'
     JR Z,MENU_C
     CP 'M'
-    JP Z,CMDLP
+    JR Z,MonEnter
     JR MENU_K
 MENU_F:
     CALL CLS
@@ -685,6 +537,12 @@ MENU_C:
     CALL CmtBoot
     JR MENU
 
+; モニタ起動入口: 画面クリア + 純正風1行タイトル表示して * ループへ
+MonEnter:
+    CALL CLS
+    LD HL,MSG_MON_BAN
+    CALL PrintStr
+
 ; ------------------------------------------------------------
 ; コマンドループ ($E804 の実体)
 ; H/J/Q/QD/QF/QS/F/L/S/V/EB/ES/D/M/X
@@ -693,19 +551,20 @@ CMDLP:
     DI
     LD SP,$10F0
     CALL TrampRestore
-    CALL NewLine
-    LD A,$50
-    LD (CURATTR),A
+    CALL $0009              ; CR2: 行頭でなければ改行
     LD A,'*'
-    CALL PutCh
-    LD A,DEFATTR
-    LD (CURATTR),A
-    LD A,' '
-    CALL PutCh
-    CALL ReadLine           ; INBUF に1行 (0終端)
+    CALL $0012
+    CALL ReadLine           ; IPL GETL: INBUF に1行 ($0D,$00終端), BREAKでCF=1
+    JR NC,CMD_LINE_OK
+    CALL $0006              ; CR1: SHIFT+BREAK 時は改行して再プロンプト
+    JR CMDLP
+CMD_LINE_OK:
     LD A,(INBUF)
     OR A
     JR Z,CMDLP
+    CP $0D
+    JR Z,CMDLP
+    CALL UpCase
     CP 'H'
     JP Z,CMD_H
     CP 'J'
@@ -736,6 +595,7 @@ CMD_J:
     JP (HL)
 CMD_Q_SW:
     LD A,(INBUF+1)
+    CALL UpCase
     CP 'D'
     JP Z,CMD_QD
     CP 'F'
@@ -744,13 +604,17 @@ CMD_Q_SW:
     JP Z,CMD_QS
     OR A
     JR Z,CMD_Q
+    CP $0D
+    JR Z,CMD_Q
     CP ' '
     JP NZ,CMDLP
 CMD_Q:
     CALL QdBoot
+    JP C,CMD_DONE_ERR
     JP CMDLP
 CMD_F:
     CALL FdBoot
+    JP C,CMD_DONE_ERR
     JP CMDLP
 CMD_L:
     CALL CmtBoot
@@ -763,13 +627,11 @@ CMD_D:
 CMD_D_GO:
     LD HL,(TMPW)
 CMD_D_ST:
-    LD B,8                  ; 8行 × 8バイト HEX+ASCII
+    LD B,20                 ; 純正準拠: 20行 × 8バイト ($A0 バイト)
 CMD_D_L:
     PUSH BC
-    PUSH HL
-    CALL PrintAddrColon
-    POP HL
-    PUSH HL                 ; ASCII 列用に開始アドレスを再保存
+    CALL PrintAddrSp
+    PUSH HL                 ; ASCII 列用に開始アドレスを保存
     LD C,8
 CMD_D_B:
     LD A,(HL)
@@ -777,10 +639,12 @@ CMD_D_B:
     PUSH HL
     CALL PrintHex8
     LD A,' '
-    CALL PutCh
+    CALL $0012
     POP HL
     DEC C
     JR NZ,CMD_D_B
+    LD A,' '
+    CALL $0012              ; HEX列とASCII列の2スペース区切り
     POP HL
     LD C,8
 CMD_D_A:
@@ -793,50 +657,19 @@ CMD_D_A:
 CMD_D_DOT:
     LD A,'.'
 CMD_D_CH:
-    CALL PutCh
+    CALL $0012              ; 純正同様 ?ADCN 経由 ($71属性) で表示
     DEC C
     JR NZ,CMD_D_A
+    CALL $0006              ; CR1 改行
     POP BC
     DJNZ CMD_D_L
     LD (DMPPTR),HL
     JP CMDLP
 
-; 1行入力: INBUF へ、エコー付き。CR で確定、BS で1字削除
+; 1行入力: IPL GETL ($0003) を使用して INBUF へ読み込み ($0D,$00 終端, BREAK時CF=1)
 ReadLine:
-    LD HL,INBUF
-RL_L:
-    CALL GetKey
-    CP 13
-    JR Z,RL_DONE
-    CP 8
-    JR Z,RL_BS
-    CP ' '
-    JR C,RL_L               ; 制御文字は無視
-    LD C,A
-    LD A,L
-    CP (INBUF+$28) & $FF    ; 40字まで
-    JR NC,RL_L
-    LD A,C
-    LD (HL),A
-    INC HL
-    CALL PutCh
-    JR RL_L
-RL_BS:
-    LD A,L
-    CP INBUF & $FF
-    JR Z,RL_L
-    DEC HL
-    PUSH HL
-    LD HL,(CURSOR)
-    DEC HL
-    LD (CURSOR),HL
-    LD (HL),$00             ; 表示コードの空白で消す
-    POP HL
-    JR RL_L
-RL_DONE:
-    LD (HL),0
-    CALL NewLine
-    RET
+    LD DE,INBUF
+    JP $0003
 
 ; INBUF から16進数を解析 → TMPW。数字が無ければ CF=1
 ParseHex0:
@@ -850,6 +683,8 @@ PH_GO:
 PH_L:
     LD A,(HL)
     OR A
+    JR Z,PH_END
+    CP $0D
     JR Z,PH_END
     CP ' '
     JR Z,PH_SK
@@ -878,8 +713,9 @@ PH_ERR:
     SCF
     RET
 
-; 16進文字 (A) → 値。範囲外は CF=1
+; 16進文字 (A) → 値 (小文字 a-f も許容)。範囲外は CF=1
 HexVal:
+    CALL UpCase
     CP '0'
     JR C,HV_ERR
     CP '9'+1
@@ -925,6 +761,8 @@ QdBootMenu:
 MSG_BANNER:
     INCLUDE "version.inc"
     DB 13,0
+MSG_MON_BAN:
+    DB "**  OPEN MONITOR  **",13,0
 MSG_MENU2:
     DB 13
     DB " [F] floppy disk",13
@@ -935,12 +773,33 @@ MSG_LOAD:
     DB "IPL is loading ",0
 MSG_ERR:
     DB " error code ",0
+MSG_MON_ERR:
+    DB "Error ",0
+MSG_QD_NR:
+    DB "QD:Not ready",13,0
+MSG_QD_WP:
+    DB "QD:Write protect",13,0
+MSG_QD_HDR:
+    DB "Directory of QD:",13,0
+MSG_SP4:
+    DB "    ",0
+MSG_SP3Q:
+    DB "   ",'"',0
+MSG_TP_OBJ:
+    DB "OBJ",0
+MSG_TP_BTX:
+    DB "BTX",0
+MSG_TP_BSD:
+    DB "BSD",0
+MSG_TP_UNK:
+    DB "???",0
 MSG_STS_OK:
     DB " status : ready.",13,0
 MSG_STS_NOM:
     DB " status : no boot media.",13,0
 CMD_E_SW:
     LD A,(INBUF+1)
+    CALL UpCase
     CP 'B'
     JR NZ,CESW_2
     CALL CmosBoot
@@ -1013,21 +872,65 @@ CES_SNC:
     JP CMD_DONE_OK
 ; ---- $EEA2-$EEFA 空き領域へ退避したエラー/入力メッセージ群 ----
 PrintErrHex:
+    CP $32
+    JR Z,PEH_NR
+    CP $2E
+    JR Z,PEH_WP
     PUSH AF
-    LD HL,MSG_ERR
+    LD HL,MSG_MON_ERR
     CALL PrintStr
     POP AF
     CALL PrintHex8
     JP NewLine
+PEH_NR:
+    LD HL,MSG_QD_NR
+    JP PrintStr
+PEH_WP:
+    LD HL,MSG_QD_WP
+    JP PrintStr
 
 MSG_PR_NAME:
-    DB " NAME: ",0
+    DB "Filename? ",0
 MSG_PR_ST:
-    DB " START: ",0
+    DB "Top adrs? ",0
 MSG_PR_EN:
-    DB " END: ",0
+    DB "End adrs? ",0
 MSG_PR_EX:
-    DB " EXEC: ",0
+    DB "Exc adrs? ",0
+
+CMD_M:
+    CALL ParseHex
+    JP C,CMDLP
+    LD HL,(TMPW)
+CM_L:
+    CALL PrintAddrSp        ; AAAA 
+    LD A,(HL)
+    CALL PrintHex8
+    LD A,' '
+    CALL $0012
+    PUSH HL
+    CALL ReadLine
+    POP HL
+    JR C,CM_BRK             ; SHIFT+BREAK で終了 (純正準拠)
+    LD A,(INBUF)
+    OR A
+    JR Z,CM_NXT
+    CP $0D
+    JR Z,CM_NXT
+    CP '.'
+    JP Z,CMDLP              ; '.' 入力でも終了互換を維持
+    PUSH HL
+    CALL ParseHex0
+    POP HL
+    JR C,CM_L
+    LD A,(TMPW)
+    LD (HL),A
+CM_NXT:
+    INC HL
+    JR CM_L
+CM_BRK:
+    CALL NewLine
+    JP CMDLP
 
 ; ------------------------------------------------------------
 ; 純正互換 内部エントリピン留め領域 ($EEFB, $EF11 - $F31F)
@@ -1054,11 +957,9 @@ CMD_H:
 MSG_CMT_WAIT:
     DB " play cmt [shift+break]",13,0
 MSG_HELP:
-    DB " H J Q QD QF QS F L S V EB ES D M X",13,0
-MSG_NOFILE:
-    DB " 0 FILES",13,0
+    DB "H J Q QD QF QS F L S V EB ES D M X",13,0
 MSG_OK:
-    DB " OK",13,0
+    DB "OK!",13,0
 
     DS $EF7A - $, $FF
     ASSERT $ == $EF7A
@@ -1206,9 +1107,8 @@ CMD_QD:
     CALL QDIO
     JP C,CMD_DONE_ERR
 CQD_GO:
-    CALL NewLine
-    XOR A
-    LD (QB_PEND),A          ; ファイル数カウンタ
+    LD HL,MSG_QD_HDR
+    CALL PrintStr
 CQD_L:
     LD A,3
     LD (QDPA),A
@@ -1218,38 +1118,37 @@ CQD_L:
     LD (QDPC),HL
     CALL QDIO
     JR C,CQD_END
-    LD A,(QB_PEND)
-    INC A
-    LD (QB_PEND),A
+    LD HL,MSG_SP4
+    CALL PrintStr
     LD A,(IBUFE)
-    CALL PrintHex8
-    LD A,' '
-    CALL PutCh
+    LD HL,MSG_TP_OBJ
+    CP 1
+    JR Z,CQD_TP
+    LD HL,MSG_TP_BTX
+    CP 2
+    JR Z,CQD_TP
+    LD HL,MSG_TP_BSD
+    CP 3
+    JR Z,CQD_TP
+    LD HL,MSG_TP_UNK
+CQD_TP:
+    CALL PrintStr
+    LD HL,MSG_SP3Q
+    CALL PrintStr
     LD HL,IBUFE+1
     CALL PrintName
-    LD A,' '
-    CALL PutCh
-    LD HL,(IBUFE+$16)
-    CALL PrintHex16
-    LD A,' '
-    CALL PutCh
-    LD HL,(IBUFE+$14)
-    CALL PrintHex16
+    LD A,'"'
+    CALL $0012
     CALL NewLine
     JR CQD_L
 CQD_END:
     CP $28
     JP NZ,CMD_DONE_ERR
-    LD A,(QB_PEND)
-    OR A
-    JP NZ,CMDLP
-    LD HL,MSG_NOFILE
-    CALL PrintStr
-    JP CMDLP
+    JP CMD_DONE_OK
 
 ; メタ情報対話入力: IBUFE を 0 初期化し NAME / START / END / EXEC を設定
 ; 出力: TMPW/LD_ORG=START, LD_SIZE=SIZE, LD_EXEC=EXEC, IBUFE+$00=$01, +$01..+$11=$0D終端名前
-; 失敗(未入力/数値不正/END<START)で CF=1
+; 失敗(未入力/BREAK/数値不正/END<START)で CF=1
 PromptFileMeta:
     LD HL,IBUFE
     LD B,128
@@ -1266,8 +1165,8 @@ PFM_CR:
     INC HL
     DJNZ PFM_CR
     LD HL,MSG_PR_NAME
-    CALL PrintStr
-    CALL ReadLine
+    CALL AskStr
+    RET C
     LD HL,INBUF
     LD DE,IBUFE+1
     LD B,16
@@ -1275,13 +1174,23 @@ PFM_NM:
     LD A,(HL)
     OR A
     JR Z,PFM_ST
+    CP $0D
+    JR Z,PFM_ST
     LD (DE),A
     INC HL
     INC DE
     DJNZ PFM_NM
-AskHex:
+    JR PFM_ST
+AskStr:
     CALL PrintStr
     CALL ReadLine
+    RET NC
+    CALL NewLine
+    SCF
+    RET
+AskHex:
+    CALL AskStr
+    RET C
     JP ParseHex0
 PFM_ST:
     LD HL,MSG_PR_ST
@@ -1346,6 +1255,9 @@ CMD_S:
     LD (IBUFE+$16),HL
     LD HL,MSG_REC
     CALL PrintStr
+    LD HL,IBUFE+1
+    CALL PrintName
+    CALL NewLine
     LD HL,IBUFE
     LD BC,128
     CALL $0021              ; SAVE1
@@ -1393,8 +1305,7 @@ CMD_DONE_OK:
 CMD_QF:
     LD HL,MSG_FMT_ASK
     CALL PrintStr
-    CALL GetKey
-    CALL PutCh
+    CALL GetKeyCur          ; 点滅カーソル付き 1文字待ち (大文字化)
     CALL NewLine
     CP 'Y'
     JP NZ,CMDLP
@@ -1403,34 +1314,6 @@ CMD_QF:
     CALL QDIO
     JP C,CMD_DONE_ERR
     JP CMD_DONE_OK
-
-CMD_M:
-    CALL ParseHex
-    JP C,CMDLP
-    LD HL,(TMPW)
-CM_L:
-    CALL PrintAddrColon
-    LD A,(HL)
-    CALL PrintHex8
-    LD A,' '
-    CALL PutCh
-    PUSH HL
-    CALL ReadLine
-    POP HL
-    LD A,(INBUF)
-    OR A
-    JR Z,CM_NXT
-    CP '.'
-    JP Z,CMDLP
-    PUSH HL
-    CALL ParseHex0
-    POP HL
-    JR C,CM_L
-    LD A,(TMPW)
-    LD (HL),A
-CM_NXT:
-    INC HL
-    JR CM_L
 
 StageCmtHi:
     PUSH HL
@@ -1466,9 +1349,9 @@ SCH_OK:
 MSG_STS_ABT:
     DB " status : cmt aborted.",13,0
 MSG_REC:
-    DB " SAVING CMT...",13,0
+    DB "WRITING ",0
 MSG_FMT_ASK:
-    DB " FORMAT QD: (Y/N) ",0
+    DB "QD:Formatting",13,"OK?(Y/N)",0
 
 CheckCmosSz:                ; 0 < HL < $7FE1 → CF=0 (有効), それ以外 CF=1
     LD A,H
@@ -2108,16 +1991,7 @@ TrampRestore:
     LDIR
     RET
 
-; ------------------------------------------------------------
-; 追加モニタコマンド M & 補助文字列
-; ------------------------------------------------------------
-PrintAddrColon:
-    CALL NewLine
-    CALL PrintHex16
-    LD A,':'
-    CALL PutCh
-    LD A,' '
-    JP PutCh
+; ---- PrintAddrColon は PrintAddrSp ($EAxx 域) へ統合 ----
 
 ; ------------------------------------------------------------
 ; RAM トランポリン (STUB=$1040 へコピーして使う小さなコード群。
@@ -2534,17 +2408,7 @@ CmosOutBlk:                 ; $F9F4-$F9FC 空きギャップへ配置 (9B)
     JR NZ,CmosOutBlk
     RET
 
-; キー表 [列*8+行] → ASCII (KeyboardMatrix の配置に基づく)
-KEYTBL:
-    DB 13,0,0,0,0,0,0,0                 ; 列0: CR
-    DB 0,0,0,0,0,0,'Z','Y'              ; 列1
-    DB 'X','W','V','U','T','S','R','Q'  ; 列2
-    DB 'P','O','N','M','L','K','J','I'  ; 列3
-    DB 'H','G','F','E','D','C','B','A'  ; 列4
-    DB '8','7','6','5','4','3','2','1'  ; 列5
-    DB '.',',','9','0',' ','-',0,0      ; 列6
-    DB '/',0,0,0,0,0,0,0                ; 列7
-    DB 0,0,0,0,0,0,0,8                 ; 列8: BS (行7)
+; ---- KEYTBL は IPL GETKY/GETL 統合により削除 ----
 
     ; ============================================================
 ; QDIO ($FA00) — QDTBL ($1130) 経由の QD 入出力 (KB 02 §5.3)

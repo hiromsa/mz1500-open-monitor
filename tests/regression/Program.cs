@@ -184,9 +184,17 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     m.Keyboard.SetKey(0x10, true); // SHIFT (col 8 bit 0)
     m.Keyboard.SetKey(0x70, true); // BREAK/F1 (col 9 bit 7)
     var (ok2, t2) = RunSubroutine(m, 0x001E);
-    AssertTrue(ok2, "BRKEY (Shift+Break) completes");
-    AssertTrue(t2 > 0 && t2 < 600, "BRKEY (Shift+Break) fast", $"T={t2}");
-    AssertTrue((m.Cpu.Registers.F & 0x40) != 0, "BRKEY (Shift+Break) ZF=1");
+    AssertTrue(ok2, "BRKEY (Shift+F1/Break) completes");
+    AssertTrue(t2 > 0 && t2 < 600, "BRKEY (Shift+F1/Break) fast", $"T={t2}");
+    AssertTrue((m.Cpu.Registers.F & 0x40) != 0, "BRKEY (Shift+F1/Break) ZF=1");
+
+    m.Keyboard.Reset();
+    m.Keyboard.SetKey(0x10, true); // SHIFT (col 8 bit 0)
+    m.Keyboard.SetKey(0x08, true); // BREAK (col 8 bit 7)
+    var (ok3, t3) = RunSubroutine(m, 0x001E);
+    AssertTrue(ok3, "BRKEY (Shift+0x08 Break) completes");
+    AssertTrue(t3 > 0 && t3 < 600, "BRKEY (Shift+0x08 Break) fast", $"T={t3}");
+    AssertTrue((m.Cpu.Registers.F & 0x40) != 0, "BRKEY (Shift+0x08 Break) ZF=1");
 }
 
 // 6. MUSIC ($0030) + TEMPO ($0041) timing & gate behavior
@@ -299,20 +307,19 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     }
 }
 
-// 9. Monitor menu -> 'M' key enters '*' prompt
+// 9. Monitor menu -> 'M' key clears screen, prints monitor banner, and shows '*' prompt at row 1 col 0
 {
     var m = BootToMenu();
     m.Keyboard.SetKey('M', true);
-    for (int f = 0; f < 10; f++) m.RunFrame();
+    for (int f = 0; f < 6; f++) m.RunFrame();
     m.Keyboard.SetKey('M', false);
-    for (int f = 0; f < 5; f++) m.RunFrame();
+    for (int f = 0; f < 10; f++) m.RunFrame();
 
-    bool foundStar = false;
-    for (int i = 0; i < 1000; i++)
-    {
-        if (m.Memory.Vram[i] == 0x6B) { foundStar = true; break; } // '*' display code
-    }
-    AssertTrue(foundStar, "Pressing M at boot menu enters monitor '*' prompt");
+    AssertEqual(m.Memory.Vram[0], (byte)0x6B, "Monitor banner row 0 starts with '*'");
+    AssertEqual(m.Memory.Vram[4], (byte)0x0F, "Monitor banner has 'O' (OPEN MONITOR)");
+    AssertEqual(m.Memory.Vram[40], (byte)0x6B, "Monitor prompt '*' at row 1 col 0");
+    AssertEqual(m.Memory.Vram[0x800 + 40], (byte)0x71, "Monitor prompt '*' attr $71 (blue/white)");
+    AssertEqual(m.Memory.Vram[41], (byte)0x00, "Monitor prompt has no trailing space");
 }
 
 // 10. Boot menu initial hardware/work contract + blue/white ($71) lowercase layout
@@ -524,6 +531,93 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertEqual((ushort)(m.Memory.Ram[0x2202] | (m.Memory.Ram[0x2203] << 8)), (ushort)0x0300, "QdBoot handover BC=$0300");
     AssertEqual((ushort)(m.Memory.Ram[0x2204] | (m.Memory.Ram[0x2205] << 8)), (ushort)0x10F1, "QdBoot handover DE=$10F1");
     AssertEqual(m.Memory.Ram[0x2206], (byte)0x00, "QdBoot handover A=$00");
+}
+
+// 15. Monitor interactive commands (D 20-line space format, M BS+Shift+Break, QD list/Not ready)
+{
+    void SendKey(Mz1500Machine m, int vk, int hold = 4, int wait = 8)
+    {
+        m.Keyboard.SetKey(vk, true);
+        for (int i = 0; i < hold; i++) m.RunFrame();
+        m.Keyboard.SetKey(vk, false);
+        for (int i = 0; i < wait; i++) m.RunFrame();
+    }
+    void SendStr(Mz1500Machine m, string text)
+    {
+        foreach (char ch in text) SendKey(m, ch == '\r' ? 0x0D : ch);
+        for (int i = 0; i < 15; i++) m.RunFrame();
+    }
+    string ReadRow(Mz1500Machine m, int row)
+    {
+        var sb = new StringBuilder();
+        for (int x = 0; x < 40; x++)
+        {
+            byte d = m.Memory.Vram[row * 40 + x];
+            byte a = m.Memory.Vram[0x800 + row * 40 + x];
+            if (d == 0) sb.Append(' ');
+            else if (d is >= 1 and <= 26) sb.Append((a & 0x80) != 0 ? (char)('a' + d - 1) : (char)('A' + d - 1));
+            else if (d is >= 0x20 and <= 0x29) sb.Append((char)('0' + d - 0x20));
+            else sb.Append(d switch { 0x6B => '*', 0x4F => ':', 0x62 => '"', 0x61 => '!', 0x2A => '-', 0x2E => '.', _ => '.' });
+        }
+        return sb.ToString().TrimEnd();
+    }
+
+    // 15a. D1200 outputs 20 lines without colon and advances DMPPTR to $12A0
+    var m = BootToMenu();
+    SendKey(m, 'M');
+    SendStr(m, "D1200\r");
+    AssertTrue(ReadRow(m, 2).StartsWith("1200 "), "Monitor D1200 starts with space-delimited 1200");
+    AssertTrue(ReadRow(m, 21).StartsWith("1298 "), "Monitor D1200 prints 20 lines ending at 1298");
+    AssertEqual(ReadRow(m, 22), "*", "Monitor D1200 returns to '*' on row 22");
+    ushort dmpPtr = (ushort)(m.Memory.Ram[0x11DE] | (m.Memory.Ram[0x11DF] << 8));
+    AssertEqual(dmpPtr, (ushort)0x12A0, "Monitor D1200 advances DMPPTR by $A0");
+
+    // 15b. M1220 edits via BS and exits via Shift+BREAK (0x10+0x08)
+    m = BootToMenu();
+    SendKey(m, 'M');
+    SendStr(m, "M1220\r");
+    AssertEqual(ReadRow(m, 2), "1220 00", "Monitor M1220 prints space-delimited prompt");
+    SendKey(m, 'A');
+    SendKey(m, 'B');
+    SendKey(m, 0x08); // BS
+    SendKey(m, 'F');
+    SendKey(m, 0x0D);
+    AssertEqual(m.Memory.Ram[0x1220], (byte)0xAF, "Monitor M1220 BS+hex writes $AF");
+    m.Keyboard.SetKey(0x10, true);
+    m.Keyboard.SetKey(0x08, true);
+    for (int i = 0; i < 6; i++) m.RunFrame();
+    m.Keyboard.SetKey(0x08, false);
+    m.Keyboard.SetKey(0x10, false);
+    for (int i = 0; i < 15; i++) m.RunFrame();
+    AssertEqual(ReadRow(m, 4), "*", "Monitor M exits to '*' via Shift+BREAK (0x08)");
+
+    // 15c. QD (no disk) prints QD:Not ready; QD (1 file via QS) prints Directory of QD: / OBJ / OK!
+    m = BootToMenu();
+    SendKey(m, 'M');
+    SendStr(m, "QD\r");
+    AssertEqual(ReadRow(m, 2), "QD:Not ready", "Monitor QD no-disk prints QD:Not ready");
+
+    m = BootToMenu();
+    SendKey(m, 'M');
+    m.QuickDisk.OpenDisk(QuickDiskImage.CreateBlankQdfBytes(true), false);
+    SendStr(m, "QF\r");
+    SendKey(m, 'Y');
+    for (int f = 0; f < 150; f++) m.RunFrame();
+    SendStr(m, "QS\rDEMO\r1200\r121F\r1200\r");
+    for (int f = 0; f < 150; f++) m.RunFrame();
+    SendStr(m, "QD\r");
+    for (int f = 0; f < 100; f++) m.RunFrame();
+    bool sawDirHdr = false, sawDemoEntry = false, sawOk = false;
+    for (int r = 0; r < 25; r++)
+    {
+        var line = ReadRow(m, r);
+        if (line == "Directory of QD:") sawDirHdr = true;
+        if (line == "    OBJ   \"DEMO\"") sawDemoEntry = true;
+        if (line == "OK!") sawOk = true;
+    }
+    AssertTrue(sawDirHdr, "Monitor QD prints Directory of QD:");
+    AssertTrue(sawDemoEntry, "Monitor QD prints official OBJ entry format");
+    AssertTrue(sawOk, "Monitor QD prints OK!");
 }
 
 Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
