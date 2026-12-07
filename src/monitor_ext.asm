@@ -1524,6 +1524,9 @@ QdBoot:
     LD DE,IBUFE
     CALL QdRdInfoToDE
     JP C,QB_FAIL
+    ; "LOADING: 名前" 表示 (QdBoot 直接起動時のみ)
+    LD HL,IBUFE+1
+    CALL PrintLoadingName
 QbFromIbufe:
     DI
     ; 情報ブロック解析
@@ -1532,9 +1535,6 @@ QbFromIbufe:
     OR L
     JP Z,QB_BAD             ; サイズ 0 は起動対象でない
     LD (LD_SIZE),HL
-    ; "LOADING: 名前" 表示
-    LD HL,IBUFE+1
-    CALL PrintLoadingName
     ; ロード/実行アドレス
     LD HL,(IBUFE+$16)
     LD (TMPW),HL            ; TMPW = ロードアドレス
@@ -1608,7 +1608,7 @@ CLF_S:
     LD (LD_FLG),A
     RET
 QbFromIbufeWrap:
-    CALL TrampRestore
+    CALL PrintNameIpl
     CALL QbFromIbufe
     JP MENU
 QB_GO:
@@ -3227,6 +3227,23 @@ CBB_FAIL:
     LD (ERRCODE),A
     SCF
     RET
+
+; $EF1D (QbFromIbufeWrap) 用: TrampRestore + IPL 現在カーソル位置へファイル名のみ出力し改行
+PrintNameIpl:
+    CALL TrampRestore
+    LD HL,IBUFE+1
+    LD B,17
+PNI_L:
+    LD A,(HL)
+    CP $0D
+    JR Z,PNI_CR
+    OR A
+    JR Z,PNI_CR
+    CALL $0012
+    INC HL
+    DJNZ PNI_L
+PNI_CR:
+    JP $0006
 
 ; ---- 6KB ちょうどにパディング ----
     DS ($10000 - $), $FF
