@@ -458,5 +458,73 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertTrue(dat.SequenceEqual(payload), "CMT SAVE2 payload round-trip matches");
 }
 
+// 14. $EF85 (QdFindInfo) wildcard ($0D) and filename match + QD boot handover (BC=$0300, DE=$10F1, A=0)
+{
+    var m = BootToMenu();
+    m.QuickDisk.OpenDisk(QuickDiskImage.CreateBlankQdfBytes(true), false);
+    for (int f = 0; f < 5; f++) m.RunFrame();
+
+    // Format and write a tiny stub OBJ at $3400 that captures AF/BC/DE into $2200.. and HALTs.
+    m.Memory.Ram[0x1130] = 2; // Format
+    var (okFmt, _) = RunSubroutine(m, 0xFA00, startEI: true);
+    AssertTrue(okFmt && (m.Cpu.Registers.F & 1) == 0, "QD format for handover test");
+
+    byte[] stub = [
+        0x22, 0x00, 0x22,       // LD ($2200), HL
+        0xED, 0x43, 0x02, 0x22, // LD ($2202), BC
+        0xED, 0x53, 0x04, 0x22, // LD ($2204), DE
+        0x32, 0x06, 0x22,       // LD ($2206), A
+        0x76                    // HALT
+    ];
+    Array.Copy(stub, 0, m.Memory.Ram, 0x3400, stub.Length);
+    Array.Clear(m.Memory.Ram, 0x10F0, 64);
+    m.Memory.Ram[0x10F0] = 0x01; // OBJ
+    Encoding.ASCII.GetBytes("SAMPLEBOOT\r").CopyTo(m.Memory.Ram, 0x10F1);
+    m.Memory.Ram[0x1104] = (byte)stub.Length; m.Memory.Ram[0x1105] = 0x00;
+    m.Memory.Ram[0x1106] = 0x00; m.Memory.Ram[0x1107] = 0x34; // load=$3400
+    m.Memory.Ram[0x1108] = 0x00; m.Memory.Ram[0x1109] = 0x34; // exec=$3400
+
+    m.Memory.Ram[0x1130] = 4; m.Memory.Ram[0x1131] = 4;
+    m.Memory.Ram[0x1132] = 0xF0; m.Memory.Ram[0x1133] = 0x10;
+    m.Memory.Ram[0x1136] = 0x00; m.Memory.Ram[0x1137] = 0x34;
+    m.Memory.Ram[0x1138] = (byte)stub.Length; m.Memory.Ram[0x1139] = 0x00;
+    var (okWr, _) = RunSubroutine(m, 0xFA00, startEI: true);
+    AssertTrue(okWr && (m.Cpu.Registers.F & 1) == 0, "QD write stub for handover test");
+
+    // 14a. Test $EF85 with $11A3 = $0D (wildcard)
+    m.Memory.Ram[0x1130] = 5; // HDPT clear
+    RunSubroutine(m, 0xFA00, startEI: true);
+    Array.Clear(m.Memory.Ram, 0x10F0, 64);
+    m.Memory.Ram[0x11A3] = 0x0D;
+    var (okFind1, _) = RunSubroutine(m, 0xEF85, startEI: true);
+    AssertTrue(okFind1, "$EF85 wildcard completes");
+    AssertTrue((m.Cpu.Registers.F & 1) == 0, "$EF85 wildcard CF=0");
+    AssertEqual(m.Cpu.Registers.A, (byte)0x0D, "$EF85 wildcard returns A=$0D");
+    AssertEqual(m.Memory.Ram[0x10F1], (byte)'S', "$EF85 populates IBUFE");
+
+    // 14b. Test $EF85 with missing filename -> CF=1
+    m.Memory.Ram[0x1130] = 5;
+    RunSubroutine(m, 0xFA00, startEI: true);
+    Encoding.ASCII.GetBytes("NOFILE\r").CopyTo(m.Memory.Ram, 0x11A3);
+    var (okFind2, _) = RunSubroutine(m, 0xEF85, startEI: true);
+    AssertTrue(okFind2, "$EF85 missing-file completes");
+    AssertTrue((m.Cpu.Registers.F & 1) != 0, "$EF85 missing-file returns CF=1");
+
+    // 14c. Test QdBoot ($EA0E) handover registers (BC=$0300, DE=$10F1, A=0)
+    Array.Clear(m.Memory.Ram, 0x2200, 16);
+    m.Cpu.Registers.PC = 0xEA0E;
+    m.Cpu.Registers.SP = unchecked((short)0x10F0);
+    bool halted = false;
+    for (int i = 0; i < 4_000_000; i++)
+    {
+        if (m.Cpu.Registers.PC == 0x340E) { halted = true; break; }
+        m.StepInstruction();
+    }
+    AssertTrue(halted, "QdBoot reaches loaded stub HALT");
+    AssertEqual((ushort)(m.Memory.Ram[0x2202] | (m.Memory.Ram[0x2203] << 8)), (ushort)0x0300, "QdBoot handover BC=$0300");
+    AssertEqual((ushort)(m.Memory.Ram[0x2204] | (m.Memory.Ram[0x2205] << 8)), (ushort)0x10F1, "QdBoot handover DE=$10F1");
+    AssertEqual(m.Memory.Ram[0x2206], (byte)0x00, "QdBoot handover A=$00");
+}
+
 Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

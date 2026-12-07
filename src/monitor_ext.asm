@@ -315,19 +315,58 @@ PC_PUT:
     POP HL
     RET
 
-; 38文字の水平区切り線を出力
-; (A2D は ?ADCN ($0BB9) へ統合)
-PrintDashLine:
-    LD A,' '
-    CALL PutCh
-    LD A,$50
-    LD (CURATTR),A
-    LD B,38
-PDL_L:
-    LD A,'-'
-    CALL PutCh
-    DJNZ PDL_L
-    JP NewLine
+; (A2D は ?ADCN ($0BB9) へ統合、旧 PrintDashLine 領域を再利用)
+; ---- QD 起動時終了処理 (BC=$0300, DE=IBUFE+1, A=0 契約) ----
+QbGoTail:
+    LD A,(BOOTDEV)
+    CP 'Q'
+    LD BC,$0000
+    JR NZ,QGT_HI
+    LD BC,$0300             ; 9Z-502M QD boot handover contract
+    LD DE,IBUFE+1
+QGT_HI:
+    LD HL,(LD_EXEC)
+    LD A,H
+    CP $D0
+    LD A,$00
+    EI                      ; 純正同様 IFF1=1 で起動先へ引き渡す (COLD の ch2=43200 により定常タイマ INT は抑止)
+    JR NC,QGT_JMP           ; 実行先が高域 RAM → JMPGO で E1 切替
+    JP (HL)                 ; 低域: 高域=VRAM/EXT の現マッピングのまま実行
+QGT_JMP:
+    JP JMPGO
+
+; ---- $EF85 実体: $11A3 のファイル名一致 ($0D で先頭一致) まで情報ブロック読込 ----
+QdFindInfo:
+    LD A,3
+    LD (QDPA),A
+    XOR A
+    LD (QDPB),A
+    LD HL,IBUFE
+    LD (QDPC),HL
+    LD HL,64
+    LD (QDPE),HL
+    CALL QDIO
+    RET C
+    LD HL,$11A3
+    LD A,(HL)
+    CP $0D
+    JR Z,QFI_OK             ; $11A3 == $0D: 無条件ヒット (A=$0D, CF=0)
+    LD DE,IBUFE+1
+    LD B,17
+QFI_CMP:
+    LD A,(HL)
+    EX DE,HL
+    CP (HL)
+    EX DE,HL
+    JR NZ,QdFindInfo        ; 不一致 → 次のブロックへ
+    CP $0D
+    JR Z,QFI_OK             ; 互いに $0D まで一致
+    INC HL
+    INC DE
+    DJNZ QFI_CMP
+QFI_OK:
+    OR A
+    RET
 
 ; ---- 純正互換 QD ブート入口 ($EA0E) ----
     DS $EA0E - $, $FF
@@ -972,6 +1011,24 @@ CES_SNC:
     LD BC,(IBUFE+$12)
     CALL CmosOutBlk
     JP CMD_DONE_OK
+; ---- $EEA2-$EEFA 空き領域へ退避したエラー/入力メッセージ群 ----
+PrintErrHex:
+    PUSH AF
+    LD HL,MSG_ERR
+    CALL PrintStr
+    POP AF
+    CALL PrintHex8
+    JP NewLine
+
+MSG_PR_NAME:
+    DB " NAME: ",0
+MSG_PR_ST:
+    DB " START: ",0
+MSG_PR_EN:
+    DB " END: ",0
+MSG_PR_EX:
+    DB " EXEC: ",0
+
 ; ------------------------------------------------------------
 ; 純正互換 内部エントリピン留め領域 ($EEFB, $EF11 - $F31F)
 ; 空きギャップへモニタ補助関数・メッセージ・QD書込みを配置
@@ -1009,23 +1066,9 @@ MSG_OK:
     LD (ERRCODE),A
     RET
 
-; ---- $EF7F-$EFAD 空き領域 (47B, PrintErrHex+MSG_PR_*=46B) ----
-PrintErrHex:
-    PUSH AF
-    LD HL,MSG_ERR
-    CALL PrintStr
-    POP AF
-    CALL PrintHex8
-    JP NewLine
-
-MSG_PR_NAME:
-    DB " NAME: ",0
-MSG_PR_ST:
-    DB " START: ",0
-MSG_PR_EN:
-    DB " END: ",0
-MSG_PR_EX:
-    DB " EXEC: ",0
+    DS $EF85 - $, $FF
+    ASSERT $ == $EF85
+    JP QdFindInfo           ; $EF85: 情報ブロック検索読込 ($11A3 名一致まで)
 
     DS $EFAE - $, $FF
     ASSERT $ == $EFAE
@@ -1044,6 +1087,8 @@ MSG_PR_EX:
 ; ---- $EFC1-$F2BA 空き領域 (762B) ----
 ; CMT ブート: IPL $0027 (LOAD1) + $002A (LOAD2) を使用
 CmtBoot:
+    XOR A
+    LD (BOOTDEV),A
     CALL TrampRestore
     LD HL,MSG_CMT_WAIT
     CALL PrintStr
@@ -1476,6 +1521,8 @@ QdBoot:
     CALL PrintLoadingName
 QbFromIbufe:
     DI
+    LD A,'Q'
+    LD (BOOTDEV),A
     ; 情報ブロック解析
     LD HL,(IBUFE+$14)       ; サイズ
     LD A,H
@@ -1565,14 +1612,7 @@ QB_GO:
     JR NC,QB_GO2
     OUT ($E0),A
 QB_GO2:
-    LD HL,(LD_EXEC)
-    LD A,H
-    CP $D0
-    EI                      ; 純正同様 IFF1=1 で起動先へ引き渡す (COLD の ch2=43200 により定常タイマ INT は抑止)
-    JR NC,QB_GO3            ; 実行先が高域 RAM → JMPGO で E1 切替
-    JP (HL)                 ; 低域: 高域=VRAM/EXT の現マッピングのまま実行
-QB_GO3:
-    JP JMPGO
+    JP QbGoTail
 QB_BSD:
     CALL IsZeroAddr
     JR NZ,QB_B_NORM
@@ -1786,6 +1826,8 @@ QLD_ERR2:
 ; レジスタ規約: FDC レジスタは読み書きとも反転する。
 ; ------------------------------------------------------------
 FdBoot:
+    XOR A
+    LD (BOOTDEV),A
     CALL TrampRestore
     LD A,$FF
     LD (FDCYL),A            ; シリンダ位置不明
@@ -3108,6 +3150,8 @@ QdCrcRangeS:
 ; CMOS RAM (MZ-1R12) ブート本体 + * EB / * ES コマンド
 ; ------------------------------------------------------------
 CmosBootBody:
+    XOR A
+    LD (BOOTDEV),A
     CALL TrampRestore
     CALL CmosProbe
     JR Z,CBB_NOM
