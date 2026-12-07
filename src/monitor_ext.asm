@@ -50,8 +50,8 @@ LD_EXEC EQU $11EA           ; スタブ用: 実行アドレス (word)
 LD_FLG  EQU $11EC           ; スタブ用: bit0=E0も適用, bit1=$0000特例
 LD_SOFF EQU $11ED           ; スタブ用: FD 初回セクタ内オフセット
 ERRCODE EQU $11EE           ; 最後のエラーコード (0=なし)
-CURATTR EQU $11EF           ; 現在の文字属性 ($D800用, 既定=$70)
-DEFATTR EQU $70             ; 既定の文字属性 (白文字/黒背景)
+CURATTR EQU $11EF           ; 現在の文字属性 ($D800用, 既定=$71)
+DEFATTR EQU $71             ; 既定の文字属性 (白文字/青背景)
 STUB    EQU $1040           ; RAM トランポリンの配置先
 TRAMP   EQU $1040           ; OUT (E1) → LDIR → OUT (E3) → RET
 JMPGO   EQU $1047           ; OUT (E1) → JP (HL)
@@ -251,7 +251,7 @@ PCGCLR_END:
 PCGCLR_LEN EQU PCGCLR_END - PCGCLR_SRC
 
 ; ------------------------------------------------------------
-; 画面クリア: テキスト/PCGコード = $00, アトリビュート = DEFATTR ($70)
+; 画面クリア: テキスト/PCGコード = $00, アトリビュート = DEFATTR ($71)
 ; ------------------------------------------------------------
 CLS:
     LD HL,$D000
@@ -286,7 +286,7 @@ DELAY:
 PutCh:
     PUSH HL
     PUSH AF
-    CALL A2D
+    CALL $0BB9              ; ?ADCN: ASCII → MZ 表示コード (小文字・記号含む)
     LD HL,(CURSOR)
     LD (HL),A
     SET 3,H                 ; $D0xx -> $D8xx (属性VRAM)
@@ -305,66 +305,8 @@ PutCh:
     POP HL
     RET
 
-; ASCII → MZ 表示コード (FONT 実測 / ADCN_TBL 準拠)
-A2D:
-    CP ' '
-    JR Z,A2D_SP
-    CP 'A'
-    JR C,A2D_NUM
-    CP 'Z'+1
-    JR C,A2D_UP
-    CP 'a'
-    JR C,A2D_SYM
-    CP 'z'+1
-    JR C,A2D_LOW
-    JR A2D_SYM
-A2D_SP:
-    XOR A                   ; ' ' → $00
-    RET
-A2D_UP:
-    SUB $40                 ; 'A'-'Z' → $01-$1A
-    RET
-A2D_LOW:
-    SUB $60                 ; 'a'-'z' → 大文字と同じコード
-    RET
-A2D_NUM:
-    CP '0'
-    JR C,A2D_SYM
-    CP '9'+1
-    JR NC,A2D_SYM
-    SUB $10                 ; '0'-'9' → $20-$29
-    RET
-A2D_SYM:
-    PUSH HL
-    PUSH BC
-    LD HL,A2D_TBL
-    LD B,A
-A2D_SL:
-    LD A,(HL)
-    OR A
-    JR Z,A2D_NF
-    INC HL
-    CP B
-    JR Z,A2D_HIT
-    INC HL
-    JR A2D_SL
-A2D_HIT:
-    LD A,(HL)
-    JR A2D_POP
-A2D_NF:
-    LD A,$2E                ; 未対応文字は '.' で代替
-A2D_POP:
-    POP BC
-    POP HL
-    RET
-A2D_TBL:
-    DB '-', $2A, '.', $2E, '/', $2D, ':', $4F, '!', $61, '*', $6B, '+', $6A
-    DB '=', $2B, ';', $2C, '(', $68, ')', $69, '<', $51, '>', $57, '[', $52
-    DB ']', $54, '$', $64, '%', $65, '#', $63, '"', $62, '&', $66, $27, $67
-    DB ',', $2F, '?', $49, '@', $55, '^', $50, '_', $45, $5C, $59
-    DB 0
-
 ; 38文字の水平区切り線を出力
+; (A2D は ?ADCN ($0BB9) へ統合)
 PrintDashLine:
     LD A,' '
     CALL PutCh
@@ -641,13 +583,8 @@ MENU:
     CALL CLS
     LD HL,MSG_BANNER
     CALL PrintStr
-    LD HL,MSG_MENU1
-    CALL PrintStr
-    CALL PrintDashLine
     LD HL,MSG_MENU2
     CALL PrintStr
-    CALL PrintDashLine
-    CALL NewLine
     LD A,(ERRCODE)
     OR A
     JR Z,MENU_STS_OK
@@ -934,25 +871,22 @@ QdBootMenu:
     JP MENU
 
 MSG_BANNER:
-    DB $10,$05
     INCLUDE "version.inc"
     DB 13,0
-MSG_MENU1:
-    DB " ",$10,$60,"BOOT MENU",$10,$50,"  -  SELECT DEVICE",13,0
 MSG_MENU2:
     DB 13
-    DB " ",$10,$06," F ",$10,$70,"  FLOPPY DISK",13,13
-    DB " ",$10,$06," Q ",$10,$70,"  QUICK DISK",13,13
-    DB " ",$10,$06," C ",$10,$70,"  CASSETTE TAPE",13,13
-    DB " ",$10,$06," M ",$10,$70,"  SYSTEM MONITOR",13,13,0
+    DB " [f] floppy disk",13,13
+    DB " [q] quick disk",13,13
+    DB " [c] cassette tape",13,13
+    DB " [m] system monitor",13,13,0
 MSG_LOAD:
-    DB " ",$10,$50,"LOADING : ",$10,$60,0
+    DB "IPL is loading ",0
 MSG_ERR:
-    DB " ",$10,$72," ERROR ",$10,$70," CODE ",$10,$60,0
+    DB " error code ",0
 MSG_STS_OK:
-    DB " ",$10,$50,"STATUS : ",$10,$40,"READY",13,0
+    DB " status ; ready.",13,0
 MSG_STS_NOM:
-    DB " ",$10,$50,"STATUS : ",$10,$60,"NO BOOT MEDIA",13,0
+    DB " status ; no boot media.",13,0
 CMD_E_SW:
     LD A,(INBUF+1)
     CP 'B'
@@ -1048,7 +982,7 @@ CMD_H:
     JP CMDLP
 
 MSG_CMT_WAIT:
-    DB " ",$10,$50,"PLAY CMT  [SHIFT+BREAK]",13,0
+    DB " play cmt [shift+break]",13,0
 MSG_HELP:
     DB " H J Q QD QF QS F L S V EB ES D M X",13,0
 MSG_NOFILE:
@@ -1472,7 +1406,7 @@ SCH_OK:
     JP MENU
 
 MSG_STS_ABT:
-    DB " ",$10,$50,"STATUS : ",$10,$60,"CMT ABORTED",13,0
+    DB " status ; cmt aborted.",13,0
 MSG_REC:
     DB " SAVING CMT...",13,0
 MSG_FMT_ASK:

@@ -38,8 +38,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Invalid VERSION format: '$version'"
 }
 
-$bannerLeft = " MZ-1500 OPEN MONITOR"
-$bannerRight = "VER $version "
+$bannerLeft = " mz-1500 open monitor"
+$bannerRight = "ver $version "
 $padLen = 40 - $bannerLeft.Length - $bannerRight.Length
 if ($padLen -lt 1) {
     throw "VERSION '$version' is too long for 40-column banner."
@@ -73,6 +73,6 @@ for off in [0x0001,0x0004,0x0007,0x000A,0x000D]:
 assert ext[0x000E] == 0x00 and ext[0x000F] == 0xFA
 for a, op in {0xEA0E:0xC3,0xEEFB:0x4C,0xEF11:0xCD,0xEF1D:0xC3,0xEF7A:0xAF,0xEFAE:0xCD,0xEFB5:0xAF,0xF2BB:0x32,0xF318:0x3E}.items():
     assert ext[a - 0xE800] == op, f'EXT {a:04X}: {ext[a - 0xE800]:02X} != {op:02X}'
-assert b'VER $version ' in ext, 'EXT.ROM banner missing version string'
+assert b'ver $version ' in ext, 'EXT.ROM banner missing version string'
 print('Build & verify OK: IPL.ROM (4096B), EXT.ROM (6144B), version $version')
 "@)
