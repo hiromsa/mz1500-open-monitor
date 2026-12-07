@@ -633,10 +633,16 @@ PC_X:
     POP BC
     RET
 
-PRNT_E:                     ; $0012: preserve ALL registers
+PRNT_E:                     ; $0012: preserve ALL registers (except $0D -> A=$CD, matching 1Z-009B)
+    CP $0D
+    JR Z,PRNT_CR_RET
     PUSH AF
     CALL PrntCore
     POP AF
+    RET
+PRNT_CR_RET:
+    CALL PrntCore
+    LD A,$CD
     RET
 
 CR1_E:                      ; $0006: newline
@@ -1420,7 +1426,7 @@ PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; 
     CALL ADCN_I
     LD C,A                  ; C = display code (contract)
     CP $F0
-    JR NC,PRC_X2            ; $F0..$FF (CR/BREAK/KANA flags etc.)
+    JR Z,PRC_X2             ; $F0 = non-printable/invalid entry in ADCN_TBL ($F1..$FF are printable)
     POP AF
     CP $20
     JR NC,PRC_OUT           ; $20..$FF (incl. $60..$68 -> $C0..$C8) are printable chars, not CTRL_D

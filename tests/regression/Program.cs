@@ -1,0 +1,373 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Mz1500.Core.Machine;
+using Mz1500.Core.Storage;
+
+var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+var romDir = args.Length > 0 ? args[0] : Path.Combine(repoRoot, "roms");
+if (!File.Exists(Path.Combine(romDir, "IPL.ROM")) || !File.Exists(Path.Combine(romDir, "EXT.ROM")))
+{
+    Console.Error.WriteLine($"ROMs not found in: {romDir}");
+    return 1;
+}
+
+int passed = 0;
+int failed = 0;
+
+void AssertTrue(bool cond, string name, string detail = "")
+{
+    if (cond)
+    {
+        passed++;
+    }
+    else
+    {
+        failed++;
+        Console.Error.WriteLine($"[FAIL] {name}{(string.IsNullOrEmpty(detail) ? "" : ": " + detail)}");
+    }
+}
+
+void AssertEqual<T>(T actual, T expected, string name) where T : IEquatable<T>
+{
+    if (EqualityComparer<T>.Default.Equals(actual, expected))
+    {
+        passed++;
+    }
+    else
+    {
+        failed++;
+        Console.Error.WriteLine($"[FAIL] {name}: expected {expected}, got {actual}");
+    }
+}
+
+Mz1500Machine BootToMenu()
+{
+    var m = new Mz1500Machine();
+    m.LoadRoms(romDir);
+    m.Reset();
+    for (int f = 0; f < 160; f++) m.RunFrame();
+    return m;
+}
+
+(bool ok, long tStates) RunSubroutine(
+    Mz1500Machine m,
+    ushort addr,
+    byte a = 0, ushort bc = 0x1234, ushort de = 0x5678, ushort hl = 0x9ABC,
+    bool startEI = true,
+    int maxSteps = 500000)
+{
+    byte[] prog = [
+        startEI ? (byte)0xFB : (byte)0xF3,
+        0xDD, 0x21, 0x22, 0x11,             // LD IX, $1122
+        0xFD, 0x21, 0x44, 0x33,             // LD IY, $3344
+        0x01, (byte)bc, (byte)(bc >> 8),    // LD BC, bc
+        0x11, (byte)de, (byte)(de >> 8),    // LD DE, de
+        0x21, (byte)hl, (byte)(hl >> 8),    // LD HL, hl
+        0x3E, a,                            // LD A, a
+        0xCD, (byte)addr, (byte)(addr >> 8),// CALL addr
+        0x76                                // HALT
+    ];
+    Array.Copy(prog, 0, m.Memory.Ram, 0x2000, prog.Length);
+    m.Cpu.Registers.PC = 0x2000;
+    m.Cpu.Registers.SP = unchecked((short)0x10F0);
+
+    int callPc = 0x2000 + prog.Length - 4;
+    int haltPc = 0x2000 + prog.Length - 1;
+    long tStart = 0;
+    bool measuring = false;
+
+    for (int step = 0; step < maxSteps; step++)
+    {
+        if (!measuring && m.Cpu.Registers.PC == callPc)
+        {
+            measuring = true;
+            tStart = m.Cpu.TStatesElapsed;
+        }
+        if (m.Cpu.Registers.PC == haltPc)
+        {
+            return (true, m.Cpu.TStatesElapsed - tStart);
+        }
+        m.StepInstruction();
+    }
+    return (false, -1);
+}
+
+Console.WriteLine($"Running clean-room regression suite against: {romDir}");
+
+// 1. ROM binary & fixed-address contracts
+{
+    var ipl = File.ReadAllBytes(Path.Combine(romDir, "IPL.ROM"));
+    var ext = File.ReadAllBytes(Path.Combine(romDir, "EXT.ROM"));
+    AssertEqual(ipl.Length, 4096, "IPL.ROM size");
+    AssertEqual(ext.Length, 6144, "EXT.ROM size");
+
+    byte[] expectedDur = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+    for (int i = 0; i < expectedDur.Length; i++)
+        AssertEqual(ipl[0x029C + i], expectedDur[i], $"DURTBL[{i}] at $029C");
+}
+
+// 2. PRNTT ($000F) preserves BC, DE, HL and advances to 10-column stop
+{
+    var m = BootToMenu();
+    m.Memory.Ram[0x1171] = 2;
+    m.Memory.Ram[0x1172] = 0;
+    var (ok, _) = RunSubroutine(m, 0x000F, bc: 0x1234, de: 0x5678, hl: 0x9ABC);
+    AssertTrue(ok, "PRNTT completes");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x1234, "PRNTT preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x5678, "PRNTT preserves DE");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x9ABC, "PRNTT preserves HL");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)10, "PRNTT advances cursor X to 10");
+}
+
+// 3. PRNT ($0012): 'A', $0D (returns A=$CD), $03 (printable), $16 (CLS)
+{
+    var m = BootToMenu();
+    m.Memory.Ram[0x1171] = 5;
+    m.Memory.Ram[0x1172] = 5;
+    var (ok1, _) = RunSubroutine(m, 0x0012, a: (byte)'A');
+    AssertTrue(ok1, "PRNT 'A' completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)'A', "PRNT 'A' preserves A");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)6, "PRNT 'A' advances X");
+
+    var (ok2, _) = RunSubroutine(m, 0x0012, a: 0x0D);
+    AssertTrue(ok2, "PRNT $0D completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)0xCD, "PRNT $0D returns A=$CD");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)0, "PRNT $0D resets X to 0");
+    AssertEqual(m.Memory.Ram[0x1172], (byte)6, "PRNT $0D increments Y");
+
+    m.Memory.Ram[0x1171] = 5;
+    m.Memory.Ram[0x1172] = 5;
+    var (ok3, _) = RunSubroutine(m, 0x0012, a: 0x03);
+    AssertTrue(ok3, "PRNT $03 completes");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)6, "PRNT $03 renders printable char");
+
+    var (ok4, _) = RunSubroutine(m, 0x0012, a: 0x16);
+    AssertTrue(ok4, "PRNT $16 (CLS) completes");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)0, "PRNT $16 resets X");
+    AssertEqual(m.Memory.Ram[0x1172], (byte)0, "PRNT $16 resets Y");
+}
+
+// 4. PRNT_C ($0946): $60..$68 map to $C0..$C8 in display code, must NOT trigger CTRL_D
+{
+    var m = BootToMenu();
+    for (byte ch = 0x60; ch <= 0x68; ch++)
+    {
+        m.Memory.Ram[0x1171] = 5;
+        m.Memory.Ram[0x1172] = 5;
+        var (ok, _) = RunSubroutine(m, 0x0946, bc: ch, de: 0x5678, hl: 0x9ABC);
+        AssertTrue(ok, $"PRNT_C ${ch:X2} completes");
+        AssertEqual(m.Memory.Ram[0x1171], (byte)6, $"PRNT_C ${ch:X2} advances X (not CTRL_D)");
+        AssertEqual(m.Memory.Ram[0x1172], (byte)5, $"PRNT_C ${ch:X2} keeps Y");
+        AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x5678, $"PRNT_C ${ch:X2} preserves DE");
+        AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x9ABC, $"PRNT_C ${ch:X2} preserves HL");
+    }
+}
+
+// 5. BRKEY ($001E): fast execution (<600T) and accurate Shift+Break detection
+{
+    var m = BootToMenu();
+    var (ok1, t1) = RunSubroutine(m, 0x001E);
+    AssertTrue(ok1, "BRKEY (none) completes");
+    AssertTrue(t1 > 0 && t1 < 600, "BRKEY (none) fast", $"T={t1}");
+    AssertTrue((m.Cpu.Registers.F & 0x40) == 0, "BRKEY (none) ZF=0");
+
+    m.Keyboard.SetKey(0x10, true); // SHIFT (col 8 bit 0)
+    m.Keyboard.SetKey(0x70, true); // BREAK/F1 (col 9 bit 7)
+    var (ok2, t2) = RunSubroutine(m, 0x001E);
+    AssertTrue(ok2, "BRKEY (Shift+Break) completes");
+    AssertTrue(t2 > 0 && t2 < 600, "BRKEY (Shift+Break) fast", $"T={t2}");
+    AssertTrue((m.Cpu.Registers.F & 0x40) != 0, "BRKEY (Shift+Break) ZF=1");
+}
+
+// 6. MUSIC ($0030) + TEMPO ($0041) timing & gate behavior
+{
+    var m = BootToMenu();
+    byte[] mml = Encoding.ASCII.GetBytes("O4C1D1R1E1\r");
+    Array.Copy(mml, 0, m.Memory.Ram, 0x3000, mml.Length);
+    byte[] prog = [0x3E, 0x04, 0xCD, 0x41, 0x00, 0x11, 0x00, 0x30, 0xCD, 0x30, 0x00, 0x76];
+    Array.Copy(prog, 0, m.Memory.Ram, 0x2000, prog.Length);
+    m.Cpu.Registers.PC = 0x2000;
+    m.Cpu.Registers.SP = unchecked((short)0x10F0);
+    long t0 = m.Cpu.TStatesElapsed;
+    bool done = false;
+    for (int i = 0; i < 4000000; i++)
+    {
+        if (m.Cpu.Registers.PC == 0x200B) { done = true; break; }
+        m.StepInstruction();
+    }
+    long elapsed = m.Cpu.TStatesElapsed - t0;
+    AssertTrue(done, "MUSIC MML completes");
+    AssertTrue(elapsed > 1_000_000 && elapsed < 80_000_000, "MUSIC MML duration in expected range", $"T={elapsed}");
+}
+
+// 7. WAIT_VBLK ($0DA6) & ?ADCN/$0BB9 <-> ?DACN/$0BCE
+{
+    var m = BootToMenu();
+    var (okV, tV) = RunSubroutine(m, 0x0DA6);
+    AssertTrue(okV, "WAIT_VBLK completes");
+    AssertTrue(tV > 0 && tV < 120000, "WAIT_VBLK completes within ~1-2 frames", $"T={tV}");
+
+    var (okA, _) = RunSubroutine(m, 0x0BB9, a: (byte)'M');
+    AssertTrue(okA, "?ADCN completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)0x0D, "?ADCN('M') == $0D");
+
+    var (okD, _) = RunSubroutine(m, 0x0BCE, a: 0x0D);
+    AssertTrue(okD, "?DACN completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)'M', "?DACN($0D) == 'M'");
+}
+
+// 8. QD IOCS ($FA00): Ready/Protect, Format, Write -> Read round-trip, QDPE limit, IFF1 preserve
+{
+    // 8a. No disk -> $32
+    {
+        var m = BootToMenu();
+        m.Memory.Ram[0x1130] = 1; // cmd01
+        var (ok, _) = RunSubroutine(m, 0xFA00, startEI: true);
+        AssertTrue(ok, "QDIO cmd01 no-disk completes");
+        AssertTrue((m.Cpu.Registers.F & 1) != 0, "QDIO cmd01 no-disk CF=1");
+        AssertEqual(m.Cpu.Registers.A, (byte)0x32, "QDIO cmd01 no-disk error=$32");
+        AssertTrue(m.Cpu.Registers.IFF1, "QDIO cmd01 preserves IFF1=1");
+    }
+
+    // 8b. Write-protected format -> $2E
+    {
+        var m = BootToMenu();
+        m.QuickDisk.OpenDisk(QuickDiskImage.CreateBlankQdfBytes(true), false);
+        m.QuickDisk.SetProtected(true);
+        for (int f = 0; f < 5; f++) m.RunFrame();
+        m.Memory.Ram[0x1130] = 2; // cmd02 Format
+        var (ok, _) = RunSubroutine(m, 0xFA00, startEI: true);
+        AssertTrue(ok, "QDIO cmd02 protected completes");
+        AssertTrue((m.Cpu.Registers.F & 1) != 0, "QDIO cmd02 protected CF=1");
+        AssertEqual(m.Cpu.Registers.A, (byte)0x2E, "QDIO cmd02 protected error=$2E");
+    }
+
+    // 8c. Format -> Write (cmd04) -> Read (cmd03) with QDPE limit check
+    {
+        var m = BootToMenu();
+        m.QuickDisk.OpenDisk(QuickDiskImage.CreateBlankQdfBytes(true), false);
+        for (int f = 0; f < 5; f++) m.RunFrame();
+
+        m.Memory.Ram[0x1130] = 2; // Format
+        var (okFmt, _) = RunSubroutine(m, 0xFA00, startEI: true);
+        AssertTrue(okFmt && (m.Cpu.Registers.F & 1) == 0, "QDIO cmd02 format succeeds");
+
+        // Prepare IBUFE ($10F0..$112F) for OBJ write (cmd04, pb=4: info+data)
+        Array.Clear(m.Memory.Ram, 0x10F0, 64);
+        m.Memory.Ram[0x10F0] = 0x01; // OBJ
+        Encoding.ASCII.GetBytes("TESTFILE\r").CopyTo(m.Memory.Ram, 0x10F1);
+        m.Memory.Ram[0x1104] = 0x20; m.Memory.Ram[0x1105] = 0x00; // size=32 (+$14)
+        m.Memory.Ram[0x1106] = 0x00; m.Memory.Ram[0x1107] = 0x30; // load=$3000 (+$16)
+        m.Memory.Ram[0x1108] = 0x00; m.Memory.Ram[0x1109] = 0x30; // exec=$3000 (+$18)
+
+        byte[] payload = Enumerable.Range(0, 32).Select(i => (byte)(i ^ 0xA5)).ToArray();
+        Array.Copy(payload, 0, m.Memory.Ram, 0x3000, payload.Length);
+
+        m.Memory.Ram[0x1130] = 4; // Write
+        m.Memory.Ram[0x1131] = 4; // info + data
+        m.Memory.Ram[0x1132] = 0xF0; m.Memory.Ram[0x1133] = 0x10; // QDPC=IBUFE ($10F0)
+        m.Memory.Ram[0x1136] = 0x00; m.Memory.Ram[0x1137] = 0x30; // QDPG=$3000
+        m.Memory.Ram[0x1138] = 0x20; m.Memory.Ram[0x1139] = 0x00; // QDPI=32
+        var (okWr, _) = RunSubroutine(m, 0xFA00, startEI: true);
+        AssertTrue(okWr && (m.Cpu.Registers.F & 1) == 0, "QDIO cmd04 write succeeds");
+
+        // Clear HDPT via cmd05, then read back into $3200 with QDPE=16 (truncation guard)
+        m.Memory.Ram[0x1130] = 5;
+        var (okClr, _) = RunSubroutine(m, 0xFA00, startEI: true);
+        AssertTrue(okClr && (m.Cpu.Registers.F & 1) == 0, "QDIO cmd05 HDPT clear succeeds");
+
+        Array.Fill(m.Memory.Ram, (byte)0xCC, 0x3200, 32);
+        m.Memory.Ram[0x1130] = 3; // Read
+        m.Memory.Ram[0x1131] = 1; // data
+        m.Memory.Ram[0x1132] = 0x00; m.Memory.Ram[0x1133] = 0x32; // QDPC=$3200
+        m.Memory.Ram[0x1134] = 16;   m.Memory.Ram[0x1135] = 0x00; // QDPE=16
+        var (okRd, _) = RunSubroutine(m, 0xFA00, startEI: true);
+        AssertTrue(okRd && (m.Cpu.Registers.F & 1) == 0, "QDIO cmd03 read with QDPE=16 succeeds");
+        for (int i = 0; i < 16; i++)
+            AssertEqual(m.Memory.Ram[0x3200 + i], payload[i], $"QDIO read[{i}] within QDPE");
+        AssertEqual(m.Memory.Ram[0x3210], (byte)0xCC, "QDIO read does not overrun QDPE boundary");
+    }
+}
+
+// 9. Monitor menu -> 'M' key enters '*' prompt
+{
+    var m = BootToMenu();
+    m.Keyboard.SetKey('M', true);
+    for (int f = 0; f < 10; f++) m.RunFrame();
+    m.Keyboard.SetKey('M', false);
+    for (int f = 0; f < 5; f++) m.RunFrame();
+
+    bool foundStar = false;
+    for (int i = 0; i < 1000; i++)
+    {
+        if (m.Memory.Vram[i] == 0x6B) { foundStar = true; break; } // '*' display code
+    }
+    AssertTrue(foundStar, "Pressing M at boot menu enters monitor '*' prompt");
+}
+
+// 10. Boot menu initial hardware/work contract
+{
+    var m = BootToMenu();
+    AssertEqual(m.Memory.Ram[0x1038], (byte)0xC3, "INT38H vector JP at $1038");
+    AssertEqual(m.Memory.Ram[0x119E], (byte)0x04, "Default TEMPO at $119E");
+    AssertEqual(m.Memory.Ram[0x11A1], (byte)0xF8, "Default BEEP div lo at $11A1");
+    AssertEqual(m.Memory.Ram[0x11A2], (byte)0x03, "Default BEEP div hi at $11A2");
+}
+
+// 11. CR1 ($0006), CR2 ($0009), PRNTS ($000C), MSG ($0015), RST 18H ($0018)
+{
+    var m = BootToMenu();
+    m.Memory.Ram[0x1171] = 0;
+    m.Memory.Ram[0x1172] = 0;
+    RunSubroutine(m, 0x0009); // CR2 at col 0 -> no newline
+    AssertEqual(m.Memory.Ram[0x1172], (byte)0, "CR2 at col 0 does not newline");
+
+    RunSubroutine(m, 0x000C); // PRNTS -> col 1
+    AssertEqual(m.Memory.Ram[0x1171], (byte)1, "PRNTS advances X to 1");
+
+    RunSubroutine(m, 0x0009); // CR2 at col 1 -> newline
+    AssertEqual(m.Memory.Ram[0x1171], (byte)0, "CR2 at col 1 resets X to 0");
+    AssertEqual(m.Memory.Ram[0x1172], (byte)1, "CR2 at col 1 increments Y to 1");
+
+    RunSubroutine(m, 0x0006); // CR1 -> Y=2
+    AssertEqual(m.Memory.Ram[0x1172], (byte)2, "CR1 increments Y to 2");
+
+    Encoding.ASCII.GetBytes("HI\r").CopyTo(m.Memory.Ram, 0x3100);
+    var (okMsg, _) = RunSubroutine(m, 0x0015, de: 0x3100);
+    AssertTrue(okMsg, "MSG completes");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)2, "MSG prints 'HI' advancing X to 2");
+
+    m.Memory.Ram[0x1171] = 0;
+    var (okRst, _) = RunSubroutine(m, 0x0018, de: 0x3100);
+    AssertTrue(okRst, "RST 18H completes");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)2, "RST 18H prints 'HI' advancing X to 2");
+}
+
+// 12. INKEY$ ($0058 mode 0/1) & FLGET ($09B3)
+{
+    var m = BootToMenu();
+    var (okNone, _) = RunSubroutine(m, 0x0058, a: 0);
+    AssertTrue(okNone, "INKEY$ mode 0 (none) completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)0, "INKEY$ mode 0 (none) returns 0");
+    AssertTrue((m.Cpu.Registers.F & 0x40) != 0, "INKEY$ mode 0 (none) ZF=1");
+
+    m.Keyboard.SetKey('Z', true);
+    var (okZ, _) = RunSubroutine(m, 0x0058, a: 1);
+    AssertTrue(okZ, "INKEY$ mode 1 ('Z') completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)'Z', "INKEY$ mode 1 returns 'Z'");
+
+    m.Keyboard.Reset();
+    m.Keyboard.SetKey('A', true);
+    var (okFl, _) = RunSubroutine(m, 0x09B3, bc: 0x1234, de: 0x5678, hl: 0x9ABC);
+    AssertTrue(okFl, "FLGET ('A') completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)0x01, "FLGET ('A') returns display code $01");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x1234, "FLGET preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x5678, "FLGET preserves DE");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x9ABC, "FLGET preserves HL");
+}
+
+Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;
