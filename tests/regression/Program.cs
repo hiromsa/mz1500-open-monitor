@@ -150,9 +150,16 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertEqual(m.Memory.Ram[0x1172], (byte)0, "PRNT $16 resets Y");
 }
 
-// 4. PRNT_C ($0946): $60..$68 map to $C0..$C8 in display code, must NOT trigger CTRL_D
+// 4. PRNT_C ($0946): $60..$68 map to $C0..$C8 in display code, must NOT trigger CTRL_D; writes display code to VRAM
 {
     var m = BootToMenu();
+    m.Memory.Ram[0x1171] = 0;
+    m.Memory.Ram[0x1172] = 5;
+    var (okL, _) = RunSubroutine(m, 0x0946, bc: (byte)'L', de: 0x5678, hl: 0x9ABC);
+    AssertTrue(okL, "PRNT_C 'L' completes");
+    AssertEqual(m.Memory.Vram[5 * 40 + 0], (byte)0x0C, "PRNT_C 'L' writes display code $0C (not $4C)");
+    AssertEqual(m.Cpu.Registers.C, (byte)0x0C, "PRNT_C 'L' returns display code in C");
+
     for (byte ch = 0x60; ch <= 0x68; ch++)
     {
         m.Memory.Ram[0x1171] = 5;

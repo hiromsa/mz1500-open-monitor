@@ -1436,6 +1436,7 @@ PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; 
     CP $D0
     JR C,PRC_CTRL
 PRC_OUT:
+    LD A,C                  ; restore display code in A for PutDisp
     CALL PutDisp
 PRC_X:
     POP HL
