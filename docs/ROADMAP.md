@@ -9,7 +9,7 @@
 ## 1. 残る調整・確認事項
 
 1. **実機／クローンハードでの実測検証**
-   - 現行の互換検証はすべてエミュレータ（[mz1500_emulator_csharp](https://github.com/hiromsa/mz1500_emulator_csharp)）上の結果。
+   - 現行の互換検証はすべてエミュレータ（[hiromsa/mz1500-open-emulator](https://github.com/hiromsa/mz1500-open-emulator)）上の結果。
    - **確認ポイント**：
      - QD モータのスピンアップ／ブレーク余裕度および 282T 周期での実機 SIO タイミング
      - CMT PWM パルス幅の閾値余裕度（実カセットデッキ／テープ録音のジッタ・歪み耐性）
@@ -34,7 +34,7 @@
 
 ---
 
-## 3. 関連エミュレータ側（`mz1500_emulator_csharp`）の残件メモ
+## 3. 関連エミュレータ側（`mz1500-open-emulator`）の残件メモ
 
 - **実装済み**：QD 自動フラッシュ・ブランク作成・ライトプロテクト、CMT PWM→`.mzt` 録音デコーダ・GUI 連携、`.mzt` D&D 振分（`MztDropToTape` + `Shift` 反転）、`MZ-1E05` FD I/F 接続有効/無効切替（既定 OFF）、`MZ-1R18` (64KB RAM ファイル)、`MZ-1R12` (32KB CMOS RAM＋永続化・UI)、FFmpeg MP4 録画、DPI スケーリング。
 - **今後の拡張候補（任意・ハード必要時）**：

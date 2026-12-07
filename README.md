@@ -26,7 +26,7 @@ MZ-1500 向け互換モニタは従来から存在していましたが、非営
 
 > CG フォント (`FONT.ROM`, 4 KB) は [hiromsa/mz1500-open-font](https://github.com/hiromsa/mz1500-open-font) から取得（または純正 `FONT.ROM` を併用）してください。
 
-検証は自作エミュレータ（[hiromsa/mz1500_emulator_csharp](https://github.com/hiromsa/mz1500_emulator_csharp)）にて、`mz1500-open-font` の `FONT.ROM` と組み合わせた純正 ROM ゼロ構成で行っています。
+検証は自作エミュレータ（[hiromsa/mz1500-open-emulator](https://github.com/hiromsa/mz1500-open-emulator)）にて、`mz1500-open-font` の `FONT.ROM` と組み合わせた純正 ROM ゼロ構成で行っています。
 
 ---
 
