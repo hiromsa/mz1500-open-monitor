@@ -828,9 +828,13 @@ CES_OKP:
     LD A,$28
     JP CMD_DONE_ERR
 CES_RD:
+    LD HL,(IBUFE+$14)
+    PUSH HL
     LD HL,$1200
-    LD BC,(IBUFE+$12)
+    LD (IBUFE+$14),HL
     CALL $002A
+    POP HL
+    LD (IBUFE+$14),HL
     JP C,CSV_ERR
     LD HL,CMOS_SIG
     LD DE,QDSCR
@@ -1044,7 +1048,7 @@ CB_STG:
     JP NZ,CB_BAD
 CB_STG_OK:
     LD HL,$1200
-    LD BC,(LD_SIZE)
+    LD (IBUFE+$14),HL
     CALL $002A              ; LOAD2 → $1200
     JP C,CB_ERR
 CB_POST:

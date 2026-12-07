@@ -620,5 +620,55 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertTrue(sawOk, "Monitor QD prints OK!");
 }
 
+// 16. Multi-stage CMT boot via direct $002A (LOAD2): skips next file's 128B info header and reads ($1102)/($1104)
+{
+    static byte[] BuildMztEntry(string name, ushort load, ushort exec, byte[] body)
+    {
+        var entry = new byte[128 + body.Length];
+        entry[0] = 0x01;
+        var nameBytes = Encoding.ASCII.GetBytes(name);
+        Array.Copy(nameBytes, 0, entry, 1, Math.Min(16, nameBytes.Length));
+        entry[1 + Math.Min(16, nameBytes.Length)] = 0x0D;
+        entry[0x12] = (byte)(body.Length & 0xFF);
+        entry[0x13] = (byte)(body.Length >> 8);
+        entry[0x14] = (byte)(load & 0xFF);
+        entry[0x15] = (byte)(load >> 8);
+        entry[0x16] = (byte)(exec & 0xFF);
+        entry[0x17] = (byte)(exec >> 8);
+        Array.Copy(body, 0, entry, 128, body.Length);
+        return entry;
+    }
+
+    byte[] stage2Payload = Enumerable.Range(0, 64).Select(i => (byte)((i * 11 + 5) & 0xFF)).ToArray();
+    // Stage 1 at $1200: sets ($1102)=stage2Payload.Length, ($1104)=$3000, puts garbage BC=$0003,
+    // skips $0027, calls $002A directly, stores F in $2100, and HALTs.
+    byte[] stage1 = [
+        0x21, (byte)stage2Payload.Length, 0x00, // LD HL, size
+        0x22, 0x02, 0x11,                       // LD ($1102), HL
+        0x21, 0x00, 0x30,                       // LD HL, $3000
+        0x22, 0x04, 0x11,                       // LD ($1104), HL
+        0x01, 0x03, 0x00,                       // LD BC, $0003 (intentionally wrong size!)
+        0xCD, 0x2A, 0x00,                       // CALL $002A (LOAD2 directly)
+        0xF5, 0xE1,                             // PUSH AF / POP HL
+        0x22, 0x00, 0x21,                       // LD ($2100), HL
+        0x76                                    // HALT
+    ];
+    byte[] e0 = BuildMztEntry("STAGE1", 0x1200, 0x1200, stage1);
+    byte[] e1 = BuildMztEntry("STAGE2", 0x3000, 0x1200, stage2Payload);
+    byte[] multiMzt = [.. e0, .. e1];
+
+    var m = BootToMenu();
+    m.DataRecorder.OpenTape(multiMzt);
+    m.Keyboard.SetKey('C', true);
+    for (int f = 0; f < 10; f++) m.RunFrame();
+    m.Keyboard.SetKey('C', false);
+    for (int f = 0; f < 2500 && m.Cpu.Registers.PC != 0x1218; f++) m.RunFrame();
+
+    AssertEqual(m.Cpu.Registers.PC, (ushort)0x1218, "Multi-stage direct $002A halts after stage 2 load");
+    AssertTrue((m.Memory.Ram[0x2100] & 1) == 0, "Multi-stage direct $002A succeeds (CF=0)");
+    bool match = stage2Payload.Select((b, idx) => m.Memory.Ram[0x3000 + idx] == b).All(x => x);
+    AssertTrue(match, "Multi-stage direct $002A skips header and loads full ($1102) payload to ($1104)");
+}
+
 Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

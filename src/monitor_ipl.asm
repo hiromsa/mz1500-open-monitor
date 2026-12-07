@@ -1433,6 +1433,40 @@ SAVE1_E:                    ; $0021: HL=info block, BC=128
     JP CmtWrEnd
 
 ; ---- read side ----
+RdSyncData:                 ; preamble sync for data block: 15..29 '1's + >=12 '0's -> '1'
+    PUSH BC
+RSD_RST:
+    LD B,0                  ; B = consecutive '1' bits seen
+RSD_ONE:
+    CALL RdBit
+    JR NC,RSD_0             ; '0' ends the '1' run
+    INC B
+    JR NZ,RSD_ONE
+    DEC B                   ; clamp at 255
+    JR RSD_ONE
+RSD_0:
+    LD A,B
+    CP 15
+    JR C,RSD_RST            ; too short (< 15 ones)
+    CP 30
+    JR NC,RSD_RST           ; >= 30 ones = info header preamble; skip it
+    LD B,1                  ; count >= 12 consecutive '0' bits (never occurs in byte stream)
+RSD_ZW:
+    CALL RdBit
+    JR C,RSD_BAD1           ; '1' too early -> start new '1' run from 1
+    INC B
+    LD A,B
+    CP 12
+    JR C,RSD_ZW
+RSD_SKIP0:
+    CALL RdBit              ; skip remaining '0's and consume preamble-final '1'
+    JR NC,RSD_SKIP0
+    POP BC
+    RET
+RSD_BAD1:
+    LD B,1
+    JR RSD_ONE
+
     DS $0946 - $, $FF
     ASSERT $ == $0946
 PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; preserves B,DE,HL; out C=disp
@@ -1537,32 +1571,29 @@ RB_N:
     POP BC
     RET
 
-RdSync:                     ; preamble sync: a run of >= 8 '1' bits,
+RdSyncInfo:                 ; preamble sync for info block: >= 30 '1' bits,
     PUSH BC                 ; then a '0', then skip '0's to the final '1'.
-                            ; BC is preserved: callers set up HL/BC for
-                            ; RdBlock BEFORE calling RdSync, and an early
-                            ; version that clobbered B (the ones counter)
-                            ; made RdBlock read thousands of bytes.
+                            ; Rejects 20-bit data preambles so LOAD1 never locks
+                            ; onto a data block. Preserves BC, DE, HL.
     LD B,0
-RS_A:
+RSI_A:
     CALL RdBit
-    JR NC,RS_A0             ; '0' before 8 ones: restart the count
+    JR NC,RSI_A0            ; '0' before 30 ones: restart the count
     INC B
     LD A,B
-    CP 8
-    JR NZ,RS_A
-    JR RS_W
-RS_A0:
-    LD B,0
-    JR RS_A
-RS_W:                       ; ones run found: wait for its end ('0')
+    CP 30
+    JR NZ,RSI_A
+RSI_W:                      ; ones run found: wait for its end ('0')
     CALL RdBit
-    JR C,RS_W
-RS_B:                       ; skip '0's, consume the preamble-final '1'
+    JR C,RSI_W
+RSI_B:                      ; skip '0's, consume the preamble-final '1'
     CALL RdBit
-    JR NC,RS_B
+    JR NC,RSI_B
     POP BC
     RET
+RSI_A0:
+    LD B,0
+    JR RSI_A
 
 RdBlock:                    ; HL=dest, BC=len -> CF=1 on checksum error
     XOR A
@@ -1643,12 +1674,14 @@ RDV_CK:
     JR NZ,RD_ERR
     RET
 
-LOAD1_E:                    ; $0027: HL=dest, BC=size (info block)
+LOAD1_E:                    ; $0027: read 128-byte info block into IBUFE ($10F0)
     LD (CMTSP),SP
+    LD HL,$10F0
+    LD BC,128
     LD (LDTMP),HL
     LD (LDTMP+2),BC
     CALL CmtMotorOn
-    CALL RdSync
+    CALL RdSyncInfo
     CALL RdBlock
     JR NC,L1_DISC
     LD HL,(LDTMP)           ; first copy bad: the second copy is the data
@@ -1675,10 +1708,12 @@ CM_OK:
     XOR A                   ; CF=0, A=0
     RET
 
-LOAD2_E:                    ; $002A: HL=dest, BC=size (data block)
+LOAD2_E:                    ; $002A: read ($1102) bytes into ($1104) (data block)
     LD (CMTSP),SP
+    LD BC,($1102)
+    LD HL,($1104)
     CALL CmtMotorOn
-    CALL RdSync
+    CALL RdSyncData
     CALL RdBlock
     JR NC,CM_OK
     CALL CmtMotorOff
@@ -1689,7 +1724,7 @@ LOAD2_E:                    ; $002A: HL=dest, BC=size (data block)
 VRFY_E:                     ; $002D: compare tape data against (HL)
     LD (CMTSP),SP
     CALL CmtMotorOn
-    CALL RdSync
+    CALL RdSyncData
     CALL RdBlockV
     JR NC,CM_OK
     CALL CmtMotorOff

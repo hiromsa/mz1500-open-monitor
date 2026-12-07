@@ -47,7 +47,7 @@
 | **`$0003–$0015`** 画面・文字入力 | ✅ | `GETL` / `CR1` / `CR2` / `PRNTS` / `PRNTT` / `PRNT` / `MSG` |
 | **`$0018`** `RST 18H` | ✅ | ROM モード仕様として `MSG`（`$0015`）と等価（RAM モード 00H–4FH 自体はロード先 BASIC/ソフト側が保持） |
 | **`$001B–$001E`** キー | ✅ | `GETKY` / `BRKEY` |
-| **`$0021–$002D`** CMT | ✅ | `SAVE1` / `SAVE2` / `LOAD1` / `LOAD2` / `VRFY`（実機準拠レイアウト `size=$12 / load=$14 / exec=$16`） |
+| **`$0021–$002D`** CMT | ✅ | `SAVE1` / `SAVE2` / `LOAD1`（`$10F0` 固定 128B＋`40`bit 情報シンク識別）/ `LOAD2`（`($1102)` サイズ・`($1104)` 読込先＋`20`bit データシンク識別でヘッダ読飛ばし対応）/ `VRFY` |
 | **`$0030–$0047, $0058`** 音楽・時計・拡張キー | ✅ | `MUSIC` / `TIMST` / `INT38H` (`$0038`) / `TIMRD` / `BEEP` / `TEMPO` / `MLDST` (`$0044`) / `MLDSP` / `INKEY$` |
 | **`$00E8–$00EE`** バンク考慮メモリアクセス | ✅ | `LDAHL` / `LDHLA` |
 | **`$0108–$0164`** `?` ユーティリティ群 | ✅ | `PUSHR`, `CHKACC`, `LDDEMI`, `LDDEMD`, `?CLRHL`/`?SETHL`, `?CLRDE`/`?SETDE`, `LDDEHL`, `LDHLE`, `INDRCT`, `ADDHLA`, `HLFTCH`, `TEST1` |
