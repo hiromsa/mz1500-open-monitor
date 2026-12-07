@@ -634,12 +634,15 @@ MENU_K:
     JP Z,CMDLP
     JR MENU_K
 MENU_F:
+    CALL CLS
     CALL FdBoot
     JR MENU
 MENU_Q:
+    CALL CLS
     CALL QdBoot
     JR MENU
 MENU_C:
+    CALL CLS
     CALL CmtBoot
     JR MENU
 
@@ -885,10 +888,10 @@ MSG_BANNER:
     DB 13,0
 MSG_MENU2:
     DB 13
-    DB " [f] floppy disk",13,13
-    DB " [q] quick disk",13,13
-    DB " [c] cassette tape",13,13
-    DB " [m] system monitor",13,13,0
+    DB " [F] floppy disk",13,13
+    DB " [Q] quick disk",13,13
+    DB " [C] cassette tape",13,13
+    DB " [M] system monitor",13,13,0
 MSG_LOAD:
     DB "IPL is loading ",0
 MSG_ERR:
