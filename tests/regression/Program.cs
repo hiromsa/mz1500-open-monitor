@@ -48,7 +48,7 @@ Mz1500Machine BootToMenu()
     var m = new Mz1500Machine();
     m.LoadRoms(romDir);
     m.Reset();
-    for (int f = 0; f < 160; f++) m.RunFrame();
+    for (int f = 0; f < 220; f++) m.RunFrame();
     return m;
 }
 
@@ -315,13 +315,16 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertTrue(foundStar, "Pressing M at boot menu enters monitor '*' prompt");
 }
 
-// 10. Boot menu initial hardware/work contract
+// 10. Boot menu initial hardware/work contract + blue/white ($71) lowercase layout
 {
     var m = BootToMenu();
     AssertEqual(m.Memory.Ram[0x1038], (byte)0xC3, "INT38H vector JP at $1038");
     AssertEqual(m.Memory.Ram[0x119E], (byte)0x04, "Default TEMPO at $119E");
     AssertEqual(m.Memory.Ram[0x11A1], (byte)0xF8, "Default BEEP div lo at $11A1");
     AssertEqual(m.Memory.Ram[0x11A2], (byte)0x03, "Default BEEP div hi at $11A2");
+    AssertEqual(m.Memory.Vram[1], (byte)0x0D, "Boot menu 'm' display code $0D");
+    AssertEqual(m.Memory.Vram[0x800 + 1], (byte)0xF1, "Boot menu lowercase 'm' attr $F1 ($71|$80)");
+    AssertEqual(m.Memory.Vram[0x800 + 3], (byte)0x71, "Boot menu '-' attr $71 (blue/white)");
 }
 
 // 11. CR1 ($0006), CR2 ($0009), PRNTS ($000C), MSG ($0015), RST 18H ($0018)

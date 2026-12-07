@@ -144,16 +144,13 @@ SX_WK:
     CALL TrampRestore
     LD HL,$1200
     LD (DMPPTR),HL
-    ; --- 画面クリア + PCG クリア ---
+    ; --- 画面クリア + PCG クリア (自動ブート時はタイトルを出さず MENU 時のみ表示) ---
     CALL CLS
     LD HL,PCGCLR_SRC
     LD DE,$C000
     LD BC,PCGCLR_LEN
     LDIR
     CALL $C000
-    ; --- 起動メッセージ (独自文言) ---
-    LD HL,MSG_BANNER
-    CALL PrintStr
     ; --- 起動キー走査 (約0.4秒の窓) ---
     LD B,40
 SX_KEY:
@@ -286,11 +283,23 @@ DELAY:
 PutCh:
     PUSH HL
     PUSH AF
-    CALL $0BB9              ; ?ADCN: ASCII → MZ 表示コード (小文字・記号含む)
+    PUSH BC
+    LD C,0                  ; 属性ビット7 ($80: 小文字/カナ側フォント, $00: 通常)
+    CP 'a'
+    JR C,PC_ADCN
+    CP 'z'+1
+    JR NC,PC_ADCN
+    SUB $60                 ; 'a'-'z' → $01-$1A
+    LD C,$80
+    JR PC_PUT
+PC_ADCN:
+    CALL $0BB9              ; ?ADCN: ASCII → MZ 表示コード
+PC_PUT:
     LD HL,(CURSOR)
     LD (HL),A
     SET 3,H                 ; $D0xx -> $D8xx (属性VRAM)
     LD A,(CURATTR)
+    OR C
     LD (HL),A
     RES 3,H
     INC HL
@@ -301,6 +310,7 @@ PutCh:
     SBC HL,DE
     POP DE
     CALL NC,ScrollUp
+    POP BC
     POP AF
     POP HL
     RET
