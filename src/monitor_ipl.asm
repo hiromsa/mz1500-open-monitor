@@ -113,7 +113,7 @@ CmtMotorOff:                ; preserves BC
     JR Z,CM_X2              ; already off
     LD A,$06
     LD ($E003),A
-    LD BC,300
+    LD BC,10
     CALL DelayT
     LD A,$07                ; rising edge toggles remote off
     LD ($E003),A
