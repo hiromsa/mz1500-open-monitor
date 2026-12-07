@@ -369,5 +369,84 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x9ABC, "FLGET preserves HL");
 }
 
+// 13. CMT SAVE1/SAVE2 ($0021/$0024) PWM waveform capture & decode round-trip
+{
+    var m = BootToMenu();
+    byte[] payload = Enumerable.Range(0, 64).Select(i => (byte)(i * 3 + 7)).ToArray();
+    Array.Clear(m.Memory.Ram, 0x10F0, 128);
+    m.Memory.Ram[0x10F0] = 0x01;
+    Encoding.ASCII.GetBytes("REGTEST\r").CopyTo(m.Memory.Ram, 0x10F1);
+    m.Memory.Ram[0x1102] = 64; m.Memory.Ram[0x1103] = 0;
+    m.Memory.Ram[0x1104] = 0x00; m.Memory.Ram[0x1105] = 0x30;
+    m.Memory.Ram[0x1106] = 0x00; m.Memory.Ram[0x1107] = 0x30;
+    Array.Copy(payload, 0, m.Memory.Ram, 0x3000, payload.Length);
+
+    var trans = new List<(long t, int lvl)>();
+    int last = -1;
+    m.Ppi.PortCWritten += v => { int l = (v >> 1) & 1; if (l != last) { trans.Add((m.Cpu.TStatesElapsed, l)); last = l; } };
+
+    byte[] prog = [
+        0x21, 0xF0, 0x10, 0x01, 0x80, 0x00, 0xCD, 0x21, 0x00, // SAVE1
+        0x21, 0x00, 0x30, 0x01, 0x40, 0x00, 0xCD, 0x24, 0x00, // SAVE2
+        0x76
+    ];
+    Array.Copy(prog, 0, m.Memory.Ram, 0x2000, prog.Length);
+    m.Cpu.Registers.PC = 0x2000;
+    m.Cpu.Registers.SP = unchecked((short)0x10F0);
+    bool done = false;
+    for (int i = 0; i < 25_000_000; i++)
+    {
+        if (m.Cpu.Registers.PC == 0x2000 + prog.Length - 1) { done = true; break; }
+        m.StepInstruction();
+    }
+    AssertTrue(done, "CMT SAVE1+SAVE2 completes");
+
+    var bits = new List<int>();
+    for (int i = 0; i + 1 < trans.Count; i++)
+        if (trans[i].lvl == 1) bits.Add((trans[i + 1].t - trans[i].t) > 1300 ? 1 : 0);
+
+    int pos = 0;
+    int NextBit() => pos < bits.Count ? bits[pos++] : -1;
+    int ReadByte()
+    {
+        int b; do { b = NextBit(); if (b < 0) return -1; } while (b == 0);
+        int v = 0;
+        for (int k = 0; k < 8; k++) { int bit = NextBit(); if (bit < 0) return -1; v = (v << 1) | bit; }
+        return v;
+    }
+    void Sync()
+    {
+        int ones = 0, b;
+        while (true) { b = NextBit(); if (b < 0) throw new Exception("syncA"); if (b == 0) { ones = 0; continue; } if (++ones >= 8) break; }
+        do { b = NextBit(); if (b < 0) throw new Exception("syncW"); } while (b == 1);
+        do { b = NextBit(); if (b < 0) throw new Exception("syncB"); } while (b == 0);
+    }
+    byte[] ReadBlock(int len, out int calcSum, out int recvSum)
+    {
+        var d = new byte[len];
+        calcSum = 0;
+        for (int j = 0; j < len; j++)
+        {
+            d[j] = (byte)ReadByte();
+            for (int k = 0; k < 8; k++) calcSum += (d[j] >> k) & 1;
+        }
+        recvSum = (ReadByte() << 8) | ReadByte();
+        return d;
+    }
+
+    Sync();
+    var inf1 = ReadBlock(128, out int infSum1, out int infRecv1);
+    int b2; do { b2 = NextBit(); } while (b2 == 1); pos--;
+    var inf2 = ReadBlock(128, out int infSum2, out int infRecv2);
+    Sync();
+    var dat = ReadBlock(64, out int datSum, out int datRecv);
+
+    AssertEqual(infRecv1, infSum1, "CMT SAVE1 copy1 checksum");
+    AssertEqual(infRecv2, infSum2, "CMT SAVE1 copy2 checksum");
+    AssertTrue(inf1.SequenceEqual(inf2), "CMT SAVE1 two copies identical");
+    AssertEqual(datRecv, datSum, "CMT SAVE2 data checksum");
+    AssertTrue(dat.SequenceEqual(payload), "CMT SAVE2 payload round-trip matches");
+}
+
 Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
