@@ -897,9 +897,9 @@ MSG_LOAD:
 MSG_ERR:
     DB " error code ",0
 MSG_STS_OK:
-    DB " status ; ready.",13,0
+    DB " status : ready.",13,0
 MSG_STS_NOM:
-    DB " status ; no boot media.",13,0
+    DB " status : no boot media.",13,0
 CMD_E_SW:
     LD A,(INBUF+1)
     CP 'B'
@@ -1419,7 +1419,7 @@ SCH_OK:
     JP MENU
 
 MSG_STS_ABT:
-    DB " status ; cmt aborted.",13,0
+    DB " status : cmt aborted.",13,0
 MSG_REC:
     DB " SAVING CMT...",13,0
 MSG_FMT_ASK:
