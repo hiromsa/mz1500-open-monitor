@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.4.1-beta] - 2026-12-07
+
+### Changed
+- 用途やソフトウェアによって純正モニタとの非互換・未対応が残る現状を明示するため、バージョン表記をベータ版（`0.4.1-beta`）へ移行し、`README.md` / `docs/COMPATIBILITY.md` に注意書きを追記
+- ブートメニューの配色（青背景・白文字 `$71`）、小文字表記・`status :` 表示、メニュー選択起動時の画面クリアおよび `"IPL is loading "` 出力位置・書式を改善（自動ブート時はタイトル非表示）
+- `IPL.ROM` のキー入力（`GETKY` デバウンス・文字コード、`BRKEY` 高速パス）、サウンド／タイマゲート（`MUSIC`/`TEMPO`/`MLDST`/`MLDSP`/`BEEP`/`DURTBL`）、表示（`PRNT_C`/`PRNT_E`/`PRNTT`）の互換性を改善
+- `EXT.ROM` の `QDIO` ブロック読み飛ばし FIFO オーバーラン対策、QD ブート引き渡しレジスタ契約（`BC=$0300`, `DE=$10F1`, `A=0`）、および互換ピン留め（`$EEFB`, `$EF85 QdFindInfo`）を追加
+
+### Added
+- クリーンルーム回帰テストスイート（`tests/regression`）および `CMT SAVE1/SAVE2` PWM ラウンドトリップ検証を追加
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
