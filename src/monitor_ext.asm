@@ -527,12 +527,6 @@ UpCase:
     SUB $20
     RET
 
-; カーソル点滅付き 1キー待ち (IPL INKEY$ mode=$FF): A = 大文字化 ASCII
-GetKeyCur:
-    LD A,$FF
-    CALL $0058
-    JR UpCase
-
 ; ------------------------------------------------------------
 ; メニュー (メディア無し / エラー時)
 ; ------------------------------------------------------------
@@ -1403,7 +1397,7 @@ CMD_DONE_OK:
 CMD_QF:
     LD HL,MSG_FMT_ASK
     CALL PrintStr
-    CALL GetKeyCur          ; 点滅カーソル付き 1文字待ち (大文字化)
+    CALL GetKey             ; 1文字待ち (全機種共通 $001B GETKY 経由)
     CALL NewLine
     CP 'Y'
     JP NZ,CMDLP
