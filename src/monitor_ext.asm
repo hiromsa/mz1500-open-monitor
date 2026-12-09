@@ -357,6 +357,63 @@ QFI_OK:
     OR A
     RET
 
+; 1行入力: IPL GETL ($0003) を使用して INBUF へ読み込み ($E9B7-$EA0D 空きギャップ配置)
+; 純正 (AF保存 + 先頭 BREAK コード $1B/$03 + $0D) と旧仕様 (CF=1) の双方を吸収し BREAK で CF=1 を返す
+; 正常時は $0D の直後に $00 終端も補う
+ReadLine:
+    LD HL,INBUF
+    LD B,16
+RL_CLR:
+    LD (HL),0
+    INC HL
+    DJNZ RL_CLR
+    LD DE,INBUF
+    OR A                    ; CF=0 で呼出 (純正 GETL は AF 保存のため)
+    CALL $0003
+    RET C                   ; 旧仕様 / CF=1 返し互換
+    LD A,(INBUF)
+    CP $1B                  ; 純正 GETL の BREAK コード ($1B + $0D)
+    JR Z,RL_BRK
+    CP $03                  ; 互換 BREAK コード ($03)
+    JR Z,RL_BRK
+    LD HL,INBUF
+    LD B,80
+RL_ZLP:
+    LD A,(HL)
+    OR A
+    JR Z,RL_OK
+    CP $0D
+    JR Z,RL_ADD0
+    INC HL
+    DJNZ RL_ZLP
+    LD (HL),0
+    JR RL_OK
+RL_ADD0:
+    INC HL
+    LD (HL),0
+RL_OK:
+    OR A                    ; 正常完了 (CF=0)
+    RET
+RL_BRK:
+    SCF
+    RET
+
+; HL の位置から $0D/$00 終端までを INBUF 先頭へ左詰め移動する (A,DE,HL 破壊)
+ShiftInbufLeft:
+    LD DE,INBUF
+SIL_L:
+    LD A,(HL)
+    LD (DE),A
+    INC HL
+    INC DE
+    OR A
+    RET Z
+    CP $0D
+    JR NZ,SIL_L
+    XOR A
+    LD (DE),A
+    RET
+
 ; ---- 純正互換 QD ブート入口 ($EA0E) ----
     DS $EA0E - $, $FF
     ASSERT $ == $EA0E
@@ -554,12 +611,18 @@ CMDLP:
     CALL $0009              ; CR2: 行頭でなければ改行
     LD A,'*'
     CALL $0012
-    CALL ReadLine           ; IPL GETL: INBUF に1行 ($0D,$00終端), BREAKでCF=1
+    CALL ReadLine           ; IPL GETL: INBUF に1行読込, BREAKでCF=1
     JR NC,CMD_LINE_OK
     CALL $0006              ; CR1: SHIFT+BREAK 時は改行して再プロンプト
     JR CMDLP
 CMD_LINE_OK:
     LD A,(INBUF)
+    CP '*'                  ; 純正 GETL がプロンプト '*' ごと返した場合は先頭1文字を詰める
+    JR NZ,CMD_NO_STAR
+    LD HL,INBUF+1
+    CALL ShiftInbufLeft
+    LD A,(INBUF)
+CMD_NO_STAR:
     OR A
     JR Z,CMDLP
     CP $0D
@@ -665,11 +728,6 @@ CMD_D_CH:
     DJNZ CMD_D_L
     LD (DMPPTR),HL
     JP CMDLP
-
-; 1行入力: IPL GETL ($0003) を使用して INBUF へ読み込み ($0D,$00 終端, BREAK時CF=1)
-ReadLine:
-    LD DE,INBUF
-    JP $0003
 
 ; INBUF から16進数を解析 → TMPW。数字が無ければ CF=1
 ParseHex0:
@@ -916,6 +974,18 @@ CM_L:
     CALL ReadLine
     POP HL
     JR C,CM_BRK             ; SHIFT+BREAK で終了 (純正準拠)
+    ; 純正 GETL がプロンプト "AAAA XX " (8文字) ごと返した場合は先頭8文字を詰める
+    LD A,(INBUF+4)
+    CP ' '
+    JR NZ,CM_CHK
+    LD A,(INBUF+7)
+    CP ' '
+    JR NZ,CM_CHK
+    PUSH HL
+    LD HL,INBUF+8
+    CALL ShiftInbufLeft
+    POP HL
+CM_CHK:
     LD A,(INBUF)
     OR A
     JR Z,CM_NXT
@@ -1186,11 +1256,35 @@ PFM_NM:
     DJNZ PFM_NM
     JR PFM_ST
 AskStr:
+    PUSH HL                 ; プロンプト文字列先頭を保存 (純正 GETL の行頭読み取り除去用)
     CALL PrintStr
     CALL ReadLine
-    RET NC
+    POP HL
+    JR NC,AS_OK
     CALL NewLine
     SCF
+    RET
+AS_OK:
+    ; INBUF 先頭がプロンプト文字列 (HL, $00終端) と一致すればその長さ分を左詰め
+    LD DE,INBUF
+AS_CMP:
+    LD A,(HL)
+    OR A
+    JR Z,AS_STRIP
+    CALL UpCase
+    LD C,A
+    LD A,(DE)
+    CALL UpCase
+    CP C
+    JR NZ,AS_DONE
+    INC HL
+    INC DE
+    JR AS_CMP
+AS_STRIP:
+    EX DE,HL
+    CALL ShiftInbufLeft
+AS_DONE:
+    OR A
     RET
 AskHex:
     CALL AskStr

@@ -670,5 +670,163 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertTrue(match, "Multi-stage direct $002A skips header and loads full ($1102) payload to ($1104)");
 }
 
+// 17. Manual utility contracts: ASC ($03DA), HEX ($03F9), HLHEX ($0410), 2HEX ($041F), ?PONT ($0FB1)
+{
+    var m = BootToMenu();
+    // ASC ($03DA): low nibble -> ASCII hex, preserves BC/DE/HL/IX/IY
+    var (okAsc0, _) = RunSubroutine(m, 0x03DA, a: 0x05, bc: 0x1234, de: 0x5678, hl: 0x9ABC);
+    AssertTrue(okAsc0, "ASC 0x05 completes");
+    AssertEqual((byte)m.Cpu.Registers.A, (byte)'5', "ASC(0x05) == '5'");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x1234, "ASC preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x5678, "ASC preserves DE");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x9ABC, "ASC preserves HL");
+
+    var (okAscF, _) = RunSubroutine(m, 0x03DA, a: 0xFA);
+    AssertTrue(okAscF, "ASC 0xFA completes");
+    AssertEqual((byte)m.Cpu.Registers.A, (byte)'A', "ASC(0xFA) == 'A'");
+
+    // HEX ($03F9): ASCII hex -> value (CF=0), invalid -> CF=1, preserves BC/DE/HL
+    var (okHex9, _) = RunSubroutine(m, 0x03F9, a: (byte)'9', bc: 0x1111, de: 0x2222, hl: 0x3333);
+    AssertTrue(okHex9, "HEX '9' completes");
+    AssertEqual((byte)m.Cpu.Registers.A, (byte)9, "HEX('9') == 9");
+    AssertTrue((m.Cpu.Registers.F & 1) == 0, "HEX('9') CF=0");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x1111, "HEX preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x2222, "HEX preserves DE");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x3333, "HEX preserves HL");
+
+    var (okHexF, _) = RunSubroutine(m, 0x03F9, a: (byte)'F');
+    AssertTrue(okHexF, "HEX 'F' completes");
+    AssertEqual((byte)m.Cpu.Registers.A, (byte)15, "HEX('F') == 15");
+    AssertTrue((m.Cpu.Registers.F & 1) == 0, "HEX('F') CF=0");
+
+    var (okHexBad1, _) = RunSubroutine(m, 0x03F9, a: (byte)':');
+    AssertTrue(okHexBad1 && (m.Cpu.Registers.F & 1) != 0, "HEX(':') returns CF=1");
+    var (okHexBad2, _) = RunSubroutine(m, 0x03F9, a: (byte)'G');
+    AssertTrue(okHexBad2 && (m.Cpu.Registers.F & 1) != 0, "HEX('G') returns CF=1");
+
+    // HLHEX ($0410): 4 chars at DE -> HL (CF=0), preserves BC/DE
+    Encoding.ASCII.GetBytes("31A512G4").CopyTo(m.Memory.Ram, 0x2400);
+    var (okHlHex, _) = RunSubroutine(m, 0x0410, bc: 0x4444, de: 0x2400);
+    AssertTrue(okHlHex, "HLHEX valid completes");
+    AssertTrue((m.Cpu.Registers.F & 1) == 0, "HLHEX valid CF=0");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x31A5, "HLHEX('31A5') == $31A5");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x4444, "HLHEX preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x2400, "HLHEX preserves DE");
+
+    var (okHlHexBad, _) = RunSubroutine(m, 0x0410, de: 0x2404);
+    AssertTrue(okHlHexBad && (m.Cpu.Registers.F & 1) != 0, "HLHEX('12G4') returns CF=1");
+
+    // 2HEX ($041F): 2 chars at DE -> A (CF=0), preserves BC/HL
+    Encoding.ASCII.GetBytes("A5Z1").CopyTo(m.Memory.Ram, 0x2410);
+    var (okTwoHex, _) = RunSubroutine(m, 0x041F, bc: 0x5555, de: 0x2410, hl: 0x6666);
+    AssertTrue(okTwoHex, "2HEX valid completes");
+    AssertTrue((m.Cpu.Registers.F & 1) == 0, "2HEX valid CF=0");
+    AssertEqual((byte)m.Cpu.Registers.A, (byte)0xA5, "2HEX('A5') == $A5");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x5555, "2HEX preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x6666, "2HEX preserves HL");
+
+    var (okTwoHexBad, _) = RunSubroutine(m, 0x041F, de: 0x2412);
+    AssertTrue(okTwoHexBad && (m.Cpu.Registers.F & 1) != 0, "2HEX('Z1') returns CF=1");
+
+    // ?PONT ($0FB1): -> HL = cursor VRAM address ($D000 + Y*40 + X), preserves AF/BC/DE
+    m.Memory.Ram[0x1171] = 5;
+    m.Memory.Ram[0x1172] = 2;
+    var (okPont, _) = RunSubroutine(m, 0x0FB1, a: 0x77, bc: 0x7777, de: 0x8888);
+    AssertTrue(okPont, "?PONT completes");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0xD055, "?PONT(5,2) == $D055");
+    AssertEqual((byte)m.Cpu.Registers.A, (byte)0x77, "?PONT preserves A");
+    AssertEqual((ushort)m.Cpu.Registers.BC, (ushort)0x7777, "?PONT preserves BC");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x8888, "?PONT preserves DE");
+}
+
+// 18. GETL ($0003) genuine-compatible AF preservation & $1B/$0D on BREAK, and MUSIC ($0030) $CB terminator
+{
+    void RunWithKeys(Mz1500Machine m, byte[] prog, Action<int> onFrame, int maxFrames = 120)
+    {
+        Array.Copy(prog, 0, m.Memory.Ram, 0x2000, prog.Length);
+        m.Cpu.Registers.PC = 0x2000;
+        m.Cpu.Registers.SP = unchecked((short)0x10F0);
+        int haltDonePc = 0x2000 + prog.Length;
+        for (int f = 0; f < maxFrames && m.Cpu.Registers.PC != haltDonePc; f++)
+        {
+            onFrame(f);
+            m.RunFrame();
+        }
+    }
+
+    // 18a. Normal GETL with CF=1 on entry: AF (incl. CF=1) must be preserved, buffer gets "HI\r\0"
+    var m1 = BootToMenu();
+    byte[] progNormal = [
+        0x01, 0x34, 0x12,       // LD BC, $1234
+        0x11, 0x00, 0x25,       // LD DE, $2500
+        0x21, 0xBC, 0x9A,       // LD HL, $9ABC
+        0x3E, 0x5A,             // LD A, $5A
+        0x37,                   // SCF (CF=1 on entry!)
+        0xCD, 0x03, 0x00,       // CALL $0003
+        0x76                    // HALT
+    ];
+    RunWithKeys(m1, progNormal, f =>
+    {
+        if (f == 4) m1.Keyboard.SetKey('H', true);
+        if (f == 8) m1.Keyboard.SetKey('H', false);
+        if (f == 12) m1.Keyboard.SetKey('I', true);
+        if (f == 16) m1.Keyboard.SetKey('I', false);
+        if (f == 20) m1.Keyboard.SetKey(0x0D, true);
+        if (f == 24) m1.Keyboard.SetKey(0x0D, false);
+    });
+    AssertEqual(m1.Cpu.Registers.PC, (ushort)(0x2000 + progNormal.Length), "GETL normal completes");
+    AssertEqual((byte)m1.Cpu.Registers.A, (byte)0x5A, "GETL normal preserves A");
+    AssertTrue((m1.Cpu.Registers.F & 1) != 0, "GETL normal preserves entry CF=1");
+    AssertEqual((ushort)m1.Cpu.Registers.BC, (ushort)0x1234, "GETL normal preserves BC");
+    AssertEqual((ushort)m1.Cpu.Registers.DE, (ushort)0x2500, "GETL normal preserves DE");
+    AssertEqual((ushort)m1.Cpu.Registers.HL, (ushort)0x9ABC, "GETL normal preserves HL");
+    AssertEqual(m1.Memory.Ram[0x2500], (byte)'H', "GETL normal buf[0]=='H'");
+    AssertEqual(m1.Memory.Ram[0x2501], (byte)'I', "GETL normal buf[1]=='I'");
+    AssertEqual(m1.Memory.Ram[0x2502], (byte)0x0D, "GETL normal buf[2]==$0D");
+
+    // 18b. SHIFT+BREAK on GETL with CF=0 on entry: preserves CF=0 & all regs, writes $1B,$0D,$00
+    var m2 = BootToMenu();
+    byte[] progBrk = [
+        0x01, 0x22, 0x11,       // LD BC, $1122
+        0x11, 0x20, 0x25,       // LD DE, $2520
+        0x21, 0x44, 0x33,       // LD HL, $3344
+        0x3E, 0xA5,             // LD A, $A5
+        0xB7,                   // OR A (CF=0 on entry!)
+        0xCD, 0x03, 0x00,       // CALL $0003
+        0x76                    // HALT
+    ];
+    RunWithKeys(m2, progBrk, f =>
+    {
+        if (f == 4) m2.Keyboard.SetKey(0x10, true);
+        if (f == 6) m2.Keyboard.SetKey(0x08, true);
+        if (f == 12) m2.Keyboard.SetKey(0x08, false);
+        if (f == 14) m2.Keyboard.SetKey(0x10, false);
+    });
+    AssertEqual(m2.Cpu.Registers.PC, (ushort)(0x2000 + progBrk.Length), "GETL BREAK completes");
+    AssertEqual((byte)m2.Cpu.Registers.A, (byte)0xA5, "GETL BREAK preserves A");
+    AssertTrue((m2.Cpu.Registers.F & 1) == 0, "GETL BREAK preserves entry CF=0");
+    AssertEqual((ushort)m2.Cpu.Registers.BC, (ushort)0x1122, "GETL BREAK preserves BC");
+    AssertEqual((ushort)m2.Cpu.Registers.DE, (ushort)0x2520, "GETL BREAK preserves DE");
+    AssertEqual((ushort)m2.Cpu.Registers.HL, (ushort)0x3344, "GETL BREAK preserves HL");
+    AssertEqual(m2.Memory.Ram[0x2520], (byte)0x1B, "GETL BREAK writes $1B at start");
+    AssertEqual(m2.Memory.Ram[0x2521], (byte)0x0D, "GETL BREAK writes $0D next");
+
+    // 18c. MUSIC ($0030) terminates on $CB (manual end mark) as well as $C8 and $0D
+    var m3 = BootToMenu();
+    m3.Memory.Ram[0x2600] = (byte)'C';
+    m3.Memory.Ram[0x2601] = (byte)'0';
+    m3.Memory.Ram[0x2602] = 0xCB;
+    byte[] progMus = [
+        0x3E, 0x07,             // LD A, 7
+        0xCD, 0x41, 0x00,       // CALL $0041 (TEMPO 7)
+        0x11, 0x00, 0x26,       // LD DE, $2600
+        0xCD, 0x30, 0x00,       // CALL $0030 (MUSIC)
+        0x76                    // HALT
+    ];
+    RunWithKeys(m3, progMus, _ => { }, maxFrames: 240);
+    AssertEqual(m3.Cpu.Registers.PC, (ushort)(0x2000 + progMus.Length), "MUSIC terminates on $CB");
+    AssertTrue((m3.Cpu.Registers.F & 1) == 0, "MUSIC $CB ends with CF=0");
+}
+
 Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

@@ -87,6 +87,15 @@ KEYBUF  EQU $11A4       ; line input buffer (EXT INBUF shared)
     JP MLDST_E          ; $0044 MLDST
     ASSERT $ == $0047
     JP MLDSP_E          ; $0047 MLDSP
+
+; Relocated into $004A-$0057 gap (14B == 14B)
+PRNTS_E:                    ; $000C: print one space
+    PUSH AF
+    LD A,' '
+    CALL PrntCore
+    POP AF
+    RET
+
     DS $0058 - $, $FF
     JP INKEY_E          ; $0058 INKEY$
 
@@ -217,6 +226,20 @@ PUSHR:                  ; $0108 push HL,DE,BC,IX (CALL-able: the return
     RET
     DS $011B - $, $FF
     JP CHKACC_I         ; $011B CHKACC
+
+; Relocated into $011E-$012C gap (11B <= 15B)
+CR1_E:                      ; $0006: newline
+    PUSH AF
+    PUSH BC
+    PUSH DE
+    PUSH HL
+    CALL NL_CORE
+    POP HL
+    POP DE
+    POP BC
+    POP AF
+    RET
+
     DS $012D - $, $FF
     ASSERT $ == $012D
 LDDEMI:                 ; $012D DE <- (HL)16, HL advances past the word
@@ -466,6 +489,25 @@ FillSpan:                   ; fill BC+1 bytes at HL with A
     LDIR
     RET
 
+; Relocated from DACN_I into $0281-$029B gap (23B <= 27B)
+DC_HI:
+    PUSH BC
+    PUSH HL
+    LD HL,ADCN_TBL
+    LD BC,192               ; scan $00..$BF (only range producing >= $80)
+    CPIR
+    JR NZ,DC_NF
+    LD A,$BF
+    SUB C                   ; matched index ($00..$BF)
+    POP HL
+    POP BC
+    RET
+DC_NF:
+    LD A,$F0
+    POP HL
+    POP BC
+    RET
+
 ; ---- 1Z-009B internal contract: DURTBL ($029C-$02A5) ----
     DS $029C - $, $FF
     ASSERT $ == $029C
@@ -652,55 +694,6 @@ PRNT_CR_RET:
     LD A,$CD
     RET
 
-CR1_E:                      ; $0006: newline
-    PUSH AF
-    PUSH BC
-    PUSH DE
-    PUSH HL
-    CALL NL_CORE
-    POP HL
-    POP DE
-    POP BC
-    POP AF
-    RET
-
-CR2_E:                      ; $0009: newline only if not at line start
-    LD A,(PCURX)
-    OR A
-    RET Z
-    JP CR1_E
-
-PRNTS_E:                    ; $000C: print one space
-    PUSH AF
-    LD A,' '
-    CALL PrntCore
-    POP AF
-    RET
-
-PRNTT_E:                    ; $000F: tab to next 10-column stop (preserves BC, DE, HL)
-    PUSH AF
-    PUSH BC
-    PUSH HL
-    LD B,10
-PT_L:
-    LD A,0
-    CALL PutDisp
-    LD A,(PCURX)
-    OR A
-    JR Z,PT_X               ; wrapped to column 0
-PT_M:
-    SUB 10
-    JR NC,PT_M
-    ADD A,10
-    OR A
-    JR Z,PT_X
-    DJNZ PT_L
-PT_X:
-    POP HL
-    POP BC
-    POP AF
-    RET
-
 MSG_E:                      ; $0015: DE = string, ends $0D or $00
     PUSH AF                 ; (terminator is NOT printed as a newline)
     PUSH BC
@@ -722,6 +715,74 @@ MG_X:
     POP DE
     POP BC
     POP AF
+    RET
+
+; ---- Monitor manual utility contracts ($03DA / $03F9 / $0410 / $041F) ----
+    DS $03DA - $, $FF
+    ASSERT $ == $03DA
+ASC_E:                      ; $03DA: A low nibble -> hex ASCII; preserves all but AF
+    AND $0F
+    ADD A,'0'
+    CP '9'+1
+    RET C
+    ADD A,7
+    RET
+
+    DS $03F9 - $, $FF
+    ASSERT $ == $03F9
+HEX_E:                      ; $03F9: ASCII hex char -> A (0..15), CF=0; invalid -> CF=1
+    SUB '0'
+    RET C
+    CP 10
+    JR C,HX_OK
+    SUB 7
+    CP 10
+    RET C
+    CP 16
+    CCF
+    RET
+HX_OK:
+    OR A
+    RET
+
+    DS $0410 - $, $FF
+    ASSERT $ == $0410
+HLHEX_E:                    ; $0410: DE (4 ASCII hex chars) -> HL, CF=0/1; preserves BC, DE
+    PUSH DE
+    CALL HEX2_INC
+    JR C,HHX_ERR
+    LD H,A
+    CALL HEX2_INC
+    LD L,A
+HHX_ERR:
+    POP DE
+    RET
+
+    DS $041F - $, $FF
+    ASSERT $ == $041F
+TWOHEX_E:                   ; $041F: DE (2 ASCII hex chars) -> A, CF=0/1; preserves BC, HL
+    PUSH DE
+    CALL HEX2_INC
+    POP DE
+    RET
+HEX2_INC:                   ; -> A = byte, DE += 2, CF=0/1; preserves BC, HL
+    PUSH BC
+    LD A,(DE)
+    INC DE
+    CALL HEX_E
+    JR C,H2_X
+    ADD A,A
+    ADD A,A
+    ADD A,A
+    ADD A,A
+    LD B,A
+    LD A,(DE)
+    INC DE
+    CALL HEX_E
+    JR C,H2_X
+    OR B                    ; CF=0
+H2_X:
+    POP BC
     RET
 
 ; =====================================================================
@@ -956,8 +1017,9 @@ GW_BRK:
     LD A,$03
     RET
 
-GETL_E:                     ; $0003: DE = buffer; CF=1 on BREAK
-    PUSH BC                 ; preserves all but AF; max 255 chars
+GETL_E:                     ; $0003: DE = buffer; preserves ALL registers (incl. AF)
+    PUSH AF                 ; max 79 chars + $0D = 80; BREAK writes $03,$0D at (DE)
+    PUSH BC
     PUSH DE
     PUSH HL
     LD H,D
@@ -977,7 +1039,7 @@ GL_LP:
     JR C,GL_LP              ; other control keys: ignore
     LD C,A
     LD A,B
-    CP 255
+    CP 79                   ; 79 chars + $0D = max 80 bytes (manual spec)
     JR Z,GL_LP              ; buffer full: ignore
     LD A,C
     LD (HL),A
@@ -1006,14 +1068,22 @@ GL_CR:
     POP HL
     POP DE
     POP BC
-    OR A                    ; CF=0
+    POP AF
     RET
 GL_BRK:
-    LD (HL),$00
     POP HL
     POP DE
+    PUSH HL
+    LD H,D
+    LD L,E
+    LD (HL),$1B             ; BREAK code ($1B + $0D, matching genuine 1Z-009B)
+    INC HL
+    LD (HL),$0D
+    INC HL
+    LD (HL),$00
+    POP HL
     POP BC
-    SCF                     ; CF=1
+    POP AF
     RET
 
 ; =====================================================================
@@ -1213,6 +1283,8 @@ MU_LP:
     JP Z,MU_DONE
     CP $C8
     JP Z,MU_DONE
+    CP $CB
+    JP Z,MU_DONE
     CP '#'
     JR Z,MU_SHP
     CP '+'
@@ -1277,7 +1349,7 @@ MU_UPO:
     JR MU_LP
 MU_DNO:
     LD B,$FF
-    JR MU_LP
+    JP MU_LP
 MU_RST:
     LD HL,0
     LD (MFM),HL
@@ -1341,8 +1413,14 @@ IM_L:
     LD DE,IPLPMT
     CALL MSG_E
     LD DE,KEYBUF
+    OR A
     CALL GETL_E
     JR C,IM_L
+    LD A,(KEYBUF)
+    CP $1B
+    JR Z,IM_L
+    CP $03
+    JR Z,IM_L
     LD HL,KEYBUF
     CALL HLFTCH_I
     CP 'J'
@@ -1467,6 +1545,31 @@ RSD_BAD1:
     LD B,1
     JR RSD_ONE
 
+; Relocated PRNTT_E & MSG_E (59B) placed before $0946 gap
+PRNTT_E:                    ; $000F: tab to next 10-column stop (preserves BC, DE, HL)
+    PUSH AF
+    PUSH BC
+    PUSH HL
+    LD B,10
+PT_L:
+    LD A,0
+    CALL PutDisp
+    LD A,(PCURX)
+    OR A
+    JR Z,PT_X               ; wrapped to column 0
+PT_M:
+    SUB 10
+    JR NC,PT_M
+    ADD A,10
+    OR A
+    JR Z,PT_X
+    DJNZ PT_L
+PT_X:
+    POP HL
+    POP BC
+    POP AF
+    RET
+
     DS $0946 - $, $FF
     ASSERT $ == $0946
 PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; preserves B,DE,HL; out C=disp
@@ -1535,6 +1638,13 @@ RB_D:
     POP DE
     POP BC
     RET
+
+; Relocated into $09A3-$09B2 gap (8B <= 16B)
+CR2_E:                      ; $0009: newline only if not at line start
+    LD A,(PCURX)
+    OR A
+    RET Z
+    JP CR1_E
 
 ; ---- $09B3 FLGET entry (official 1Z-009B internal contract) ----
     DS $09B3 - $, $FF
@@ -2015,6 +2125,13 @@ LDHLE_I:                    ; $014A target: HL <- (DE)16, DE preserved
     DEC DE
     RET
 
+; Relocated from CTRL_D into $0CE5-$0CF0 gap (10B <= 12B)
+CD_HM:
+    XOR A
+    LD (PCURX),A
+    LD (PCURY),A
+    JP CD_X
+
     DS $0CF1 - $, $FF
     ASSERT $ == $0CF1
 KTBL_KANA:                  ; $0CF1-$0D20: KANA mode col 1..6 (offset $FF)
@@ -2162,7 +2279,7 @@ CTRL_D:                     ; $0DDC: A = control display code $C0..$CF
     CP $C4
     JR Z,CD_LT              ; $C4: cursor left
     CP $C5
-    JR Z,CD_HM              ; $C5: home (0,0)
+    JP Z,CD_HM              ; $C5: home (0,0)
     CP $C6
     JR Z,CD_CL              ; $C6: clear screen + (0,0)
     CP $C7
@@ -2210,11 +2327,6 @@ CD_LTW:
     LD (PCURY),A
     LD (HL),39
     JR CD_X
-CD_HM:
-    XOR A
-    LD (PCURX),A
-    LD (PCURY),A
-    JR CD_X
 CD_CL:
     CALL ClsScr
     JR CD_X
@@ -2234,7 +2346,7 @@ CD_CR:
 ; =====================================================================
 DACN_I:
     CP $80
-    JR NC,DC_HI
+    JP NC,DC_HI
     OR A
     JR NZ,DC_NZ
     LD A,' '                ; $00 -> $20
@@ -2245,27 +2357,17 @@ DC_NZ:
     ADD A,$40               ; $01-$1A -> 'A'-'Z'
     RET
 DC_1B:
+    CP $50
+    JR NC,DC_50
     SUB $1B
     PUSH HL
     LD HL,DACN_1B
     JP TBL_LK
-DC_HI:
-    PUSH BC
+DC_50:
+    SUB $50
     PUSH HL
-    LD HL,ADCN_TBL
-    LD BC,192               ; scan $00..$BF (only range producing >= $80)
-    CPIR
-    JR NZ,DC_NF
-    LD A,$BF
-    SUB C                   ; matched index ($00..$BF)
-    POP HL
-    POP BC
-    RET
-DC_NF:
-    LD A,$F0
-    POP HL
-    POP BC
-    RET
+    LD HL,DACN_50
+    JP TBL_LK
 
 ADCN_TBL:
     DEFB $F0,$F0,$F0,$F3,$F0,$F5,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0,$F0 ; 00
@@ -2285,14 +2387,29 @@ ADCN_TBL:
     DEFB $78,$41,$35,$34,$74,$30,$38,$75,$39,$4D,$6F,$6E,$32,$77,$76,$72 ; E0
     DEFB $73,$47,$7C,$53,$31,$4E,$6D,$48,$46,$7D,$44,$1B,$58,$79,$42,$60 ; F0
 
-DACN_1B:                    ; Display codes $1B..$7F -> MZ-ASCII
+DACN_1B:                    ; Display codes $1B..$4F -> MZ-ASCII (53B)
     DEFB $FB,$CD,$DD,$CB,$D1                                             ; 1B-1F
     DEFB $30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$2D,$3D,$3B,$2F,$2E,$2C ; 20-2F
     DEFB $E5,$F4,$EC,$DA,$E3,$E2,$D7,$D4,$E6,$E8,$C2,$C1,$C4,$C7,$CF,$CA ; 30-3F
     DEFB $C0,$E1,$FE,$C8,$FA,$5F,$F8,$F1,$F7,$3F,$CC,$DB,$DC,$E9,$F5,$3A ; 40-4F
+
+    DS $0FB1 - $, $FF
+    ASSERT $ == $0FB1
+PONT_E:                     ; $0FB1 (?PONT): -> HL = cursor VRAM address; preserves AF, BC, DE
+    PUSH AF
+    PUSH DE
+    CALL CurAddr
+    POP DE
+    POP AF
+    RET
+
+DACN_50:                    ; Display codes $50..$7F -> MZ-ASCII (48B)
     DEFB $5E,$3C,$5B,$F3,$5D,$40,$C9,$3E,$FC,$5C,$C6,$DF,$D0,$CE,$D3,$D2 ; 50-5F
     DEFB $FF,$21,$22,$23,$24,$25,$26,$27,$28,$29,$2B,$2A,$DE,$F6,$EB,$EA ; 60-6F
     DEFB $C3,$C5,$EF,$F0,$E4,$E7,$EE,$ED,$E0,$FD,$D8,$D5,$F2,$F9,$D9,$D6 ; 70-7F
+
+    DS $0FEE - $, $FF
+    ASSERT $ == $0FEE
 
 ; ---- GETL DEL/INS filter placed in $0FEE-$0FFF tail gap (18B <= 18B) ----
 GW_POST:
