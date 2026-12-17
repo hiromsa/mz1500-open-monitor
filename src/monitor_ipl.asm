@@ -12,6 +12,7 @@
 IBUFE   EQU $10F0       ; monitor work top (also stack top)
 PCURX   EQU $1171       ; cursor X (0-39, genuine 1Z-009B contract)
 PCURY   EQU $1172       ; cursor Y (0-24)
+CGFLG   EQU $1173       ; CG page flag ($00=CG-I, $80=CG-II; toggled by $05)
 CURSAV  EQU $1182       ; attr saved while cursor is shown
 CURON   EQU $1183       ; cursor currently displayed flag
 TIMESEC EQU $1174       ; clock: seconds within half day (2 bytes)
@@ -597,7 +598,14 @@ PutDisp:                    ; A = display code -> print at cursor, advance
     PUSH AF
     CALL HideCur
     CALL CurAddr
+    LD A,(CGFLG)
+    LD B,A
     POP AF
+    LD (HL),A
+    SET 3,H                 ; $D0xx -> $D8xx
+    LD A,(HL)
+    AND $7F
+    OR B                    ; set/clear bit 7 while preserving fg/bg color
     LD (HL),A
     LD HL,PCURX
     INC (HL)
@@ -682,18 +690,6 @@ PC_X:
     POP BC
     RET
 
-PRNT_E:                     ; $0012: preserve ALL registers (except $0D -> A=$CD, matching 1Z-009B)
-    CP $0D
-    JR Z,PRNT_CR_RET
-    PUSH AF
-    CALL PrntCore
-    POP AF
-    RET
-PRNT_CR_RET:
-    CALL PrntCore
-    LD A,$CD
-    RET
-
 MSG_E:                      ; $0015: DE = string, ends $0D or $00
     PUSH AF                 ; (terminator is NOT printed as a newline)
     PUSH BC
@@ -726,6 +722,19 @@ ASC_E:                      ; $03DA: A low nibble -> hex ASCII; preserves all bu
     CP '9'+1
     RET C
     ADD A,7
+    RET
+
+; Relocated PRNT_E (16B <= 21B gap before $03F9)
+PRNT_E:                     ; $0012: preserve ALL registers (except $0D -> A=$CD, matching 1Z-009B)
+    CP $0D
+    JR Z,PRNT_CR_RET
+    PUSH AF
+    CALL PrntCore
+    POP AF
+    RET
+PRNT_CR_RET:
+    CALL PrntCore
+    LD A,$CD
     RET
 
     DS $03F9 - $, $FF
@@ -1582,6 +1591,8 @@ PRNT_C:                     ; $0946: C = MZ-ASCII char -> convert & print/ctrl; 
     LD C,A                  ; C = display code (contract)
     CP $F0
     JR Z,PRC_X2             ; $F0 = non-printable/invalid entry in ADCN_TBL ($F1..$FF are printable)
+    CP $F5
+    JR Z,PRC_CG             ; $05 -> $F5: toggle CG-I/CG-II ($80) without advancing cursor
     POP AF
     CP $20
     JR NC,PRC_OUT           ; $20..$FF (incl. $60..$68 -> $C0..$C8) are printable chars, not CTRL_D
@@ -1600,6 +1611,11 @@ PRC_X:
 PRC_X2:
     POP AF
     JR PRC_X
+PRC_CG:
+    LD A,(CGFLG)
+    XOR $80
+    LD (CGFLG),A
+    JR PRC_X2
 PRC_CTRL:
     CALL CTRL_D
     JR PRC_X
@@ -1638,13 +1654,6 @@ RB_D:
     POP DE
     POP BC
     RET
-
-; Relocated into $09A3-$09B2 gap (8B <= 16B)
-CR2_E:                      ; $0009: newline only if not at line start
-    LD A,(PCURX)
-    OR A
-    RET Z
-    JP CR1_E
 
 ; ---- $09B3 FLGET entry (official 1Z-009B internal contract) ----
     DS $09B3 - $, $FF
@@ -1954,6 +1963,13 @@ WrBits:
     CALL BRKEY_E
     JP Z,CmtAbort
     JR WrBits
+
+; Relocated CR2_E (8B <= 9B gap before $0BB9)
+CR2_E:                      ; $0009: newline only if not at line start
+    LD A,(PCURX)
+    OR A
+    RET Z
+    JP CR1_E
 
 ; ---- 5Z001 BASIC internal character conversion contracts ($0BB9 / $0BCE) ----
     DS $0BB9 - $, $FF

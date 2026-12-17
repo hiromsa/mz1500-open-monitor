@@ -828,5 +828,69 @@ Console.WriteLine($"Running clean-room regression suite against: {romDir}");
     AssertTrue((m3.Cpu.Registers.F & 1) == 0, "MUSIC $CB ends with CF=0");
 }
 
+// 19. $05 toggles CG-I/CG-II (bit 7 of $D800) in PRNT/PRNT_C without printing $F5
+{
+    var m = BootToMenu();
+    m.Memory.Ram[0x1171] = 0;
+    m.Memory.Ram[0x1172] = 0;
+    for (int i = 0; i < 10; i++) m.Memory.Vram[0x800 + i] = 0x25;
+
+    // PRNT_C($05) returns C=$F5 without advancing cursor
+    var (okC5, _) = RunSubroutine(m, 0x0946, bc: 0x1205, de: 0x5678, hl: 0x9ABC);
+    AssertTrue(okC5, "PRNT_C($05) completes");
+    AssertEqual(m.Cpu.Registers.C, (byte)0xF5, "PRNT_C($05) returns C=$F5");
+    AssertEqual(m.Memory.Ram[0x1171], (byte)0, "PRNT_C($05) does not advance cursor X");
+    AssertEqual((ushort)m.Cpu.Registers.DE, (ushort)0x5678, "PRNT_C($05) preserves DE");
+    AssertEqual((ushort)m.Cpu.Registers.HL, (ushort)0x9ABC, "PRNT_C($05) preserves HL");
+
+    // Next printable 'A' gets $25 | $80 = $A5 (CG-II)
+    RunSubroutine(m, 0x0012, a: (byte)'A');
+    AssertEqual(m.Memory.Vram[0], (byte)0x01, "CG-II 'A' writes display code $01");
+    AssertEqual(m.Memory.Vram[0x800 + 0], (byte)0xA5, "CG-II 'A' preserves color & sets bit 7 ($A5)");
+
+    // $06 is ignored (does not reset CG-II), next 'B' still gets $A5
+    RunSubroutine(m, 0x0012, a: 0x06);
+    AssertEqual(m.Memory.Ram[0x1171], (byte)1, "PRNT($06) does not advance cursor");
+    RunSubroutine(m, 0x0012, a: (byte)'B');
+    AssertEqual(m.Memory.Vram[0x800 + 1], (byte)0xA5, "CG-II persists across $06");
+
+    // Second $05 returns to CG-I, clears bit 7 on existing $F1 attr while keeping $71 color
+    m.Memory.Vram[0x800 + 2] = 0xF1;
+    var (okP5, _) = RunSubroutine(m, 0x0012, a: 0x05);
+    AssertTrue(okP5, "PRNT($05) completes");
+    AssertEqual(m.Cpu.Registers.A, (byte)0x05, "PRNT($05) preserves A");
+    RunSubroutine(m, 0x0012, a: (byte)'C');
+    AssertEqual(m.Memory.Vram[0x800 + 2], (byte)0x71, "CG-I clears bit 7 while preserving color ($F1->$71)");
+
+    // MSG ($0015) with $05-toggled hiragana/katakana QD swap prompt
+    RunSubroutine(m, 0x0012, a: 0x16); // CLS -> cursor (0,0), CG-I stays active
+    m.Memory.Ram[0x1171] = 8;
+    m.Memory.Ram[0x1172] = 9;
+    byte[] qdPrompt = [
+        (byte)'Q', (byte)'D',
+        0x05, 0xA9,
+        0x05, (byte)'B', 0xB2, 0xBD,
+        0x05, 0x86,
+        0x05, 0x9E, 0x8F, 0xA4,
+        0x05, 0x9C, 0xA3,
+        0x05, 0x84, 0x97, 0x90,
+        0x05, 0x86, 0x95, 0x9C, 0xA3, 0x98, 0xA0, 0xBE, 0x9B, 0x92,
+        0x05, 0x81,
+        0x00
+    ];
+    Array.Copy(qdPrompt, 0, m.Memory.Ram, 0x3100, qdPrompt.Length);
+    RunSubroutine(m, 0x0015, de: 0x3100);
+    AssertEqual(m.Memory.Ram[0x1171], (byte)33, "QD swap prompt fits on 1 line (25 chars, end X=33)");
+    AssertEqual(m.Memory.Ram[0x1172], (byte)9, "QD swap prompt stays on row 9");
+    AssertEqual(m.Memory.Vram[9 * 40 + 10], (byte)0x8B, "QD swap prompt col 10 is 'no' ($8B, no $F5)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 10], (byte)0xF1, "QD swap prompt 'no' uses CG-II ($F1)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 11], (byte)0x71, "QD swap prompt 'B' uses CG-I ($71)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 14], (byte)0xF1, "QD swap prompt 'wo' uses CG-II ($F1)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 15], (byte)0x71, "QD swap prompt 'se' uses CG-I ($71)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 18], (byte)0xF1, "QD swap prompt 'shi' uses CG-II ($F1)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 23], (byte)0xF1, "QD swap prompt 'wo..' uses CG-II ($F1)");
+    AssertEqual(m.Memory.Vram[0x800 + 9 * 40 + 32], (byte)0x71, "QD swap prompt '。' uses CG-I ($71)");
+}
+
 Console.WriteLine($"Regression Summary: {passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

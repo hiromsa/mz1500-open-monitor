@@ -295,11 +295,13 @@ PutCh:
 PC_NC:
     LD DE,$D800
     ADD HL,DE
-    LD (HL),DEFATTR | $80   ; $F1 (白文字/青背景 + 小文字ページ)
     POP AF
+    PUSH HL                 ; save $D800 cell addr across PRNT ($0012 clears bit7 in CG-I mode)
     SUB $20                 ; 'a'..'z' -> 'A'..'Z'
     CALL $0012              ; PRNT
     ADD A,$20
+    POP HL
+    LD (HL),DEFATTR | $80   ; $F1 (白文字/青背景 + 小文字ページ)
     POP DE
     POP HL
     RET
