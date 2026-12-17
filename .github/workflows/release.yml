@@ -1,0 +1,110 @@
+name: Release Monitor ROMs
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'リリース対象のタグ名 (例: v0.4.4-beta)。空欄時はブランチの VERSION から自動解決'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve tag name
+        id: meta
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VERSION_STR=$(tr -d '\r\n' < VERSION)
+            TAG="v${VERSION_STR}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify VERSION, ROM binaries, and extract changelog
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        shell: python3 {0}
+        run: |
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          version = Path("VERSION").read_text(encoding="utf-8").strip()
+          expected_tag = f"v{version}"
+          assert tag == expected_tag, f"Tag mismatch: tag={tag} != VERSION({expected_tag})"
+
+          ipl = Path("roms/IPL.ROM").read_bytes()
+          assert len(ipl) == 4096, f"IPL.ROM size mismatch: {len(ipl)}"
+          for addr in [
+              0x0000, 0x0003, 0x0006, 0x0009, 0x000C, 0x000F, 0x0012, 0x0015,
+              0x0018, 0x001B, 0x001E, 0x0021, 0x0024, 0x0027, 0x002A, 0x002D,
+              0x0030, 0x0033, 0x0038, 0x003B, 0x003E, 0x0041, 0x0044, 0x0047,
+              0x0058, 0x00E8, 0x00EE, 0x011B, 0x0143, 0x014A, 0x015E, 0x0164,
+              0x02AE, 0x09B3, 0x0BB9, 0x0BCE,
+          ]:
+              assert ipl[addr] == 0xC3, f"IPL {addr:04X}: {ipl[addr]:02X}"
+          for addr, op in {
+              0x0108: 0xE3, 0x012D: 0x5E, 0x0132: 0x5E, 0x0137: 0xAF, 0x0138: 0x77,
+              0x013D: 0xAF, 0x013E: 0x12, 0x0151: 0x7E, 0x0158: 0x85, 0x029C: 0x01,
+              0x02BE: 0x3E, 0x03DA: 0xE6, 0x03F9: 0xD6, 0x0410: 0xD5, 0x041F: 0xD5,
+              0x0946: 0xD5, 0x0DA6: 0xC5, 0x0DDC: 0xC5, 0x0FB1: 0xF5,
+          }.items():
+              assert ipl[addr] == op, f"IPL {addr:04X}: {ipl[addr]:02X} != {op:02X}"
+
+          ext = Path("roms/EXT.ROM").read_bytes()
+          assert len(ext) == 6144 and ext[0] == 0x00, f"EXT.ROM invalid header/size: {len(ext)}"
+          for off in [0x0001, 0x0004, 0x0007, 0x000A, 0x000D]:
+              assert ext[off] == 0xC3, f"EXT {off:04X}: {ext[off]:02X}"
+          assert ext[0x000E] == 0x00 and ext[0x000F] == 0xFA
+          for addr, op in {
+              0xEA0E: 0xC3, 0xEEFB: 0x4C, 0xEF11: 0xCD, 0xEF1D: 0xC3, 0xEF7A: 0xAF,
+              0xEF85: 0xC3, 0xEFAE: 0xCD, 0xEFB5: 0xAF, 0xF2BB: 0x32, 0xF318: 0x3E,
+          }.items():
+              assert ext[addr - 0xE800] == op, f"EXT {addr:04X}: {ext[addr - 0xE800]:02X} != {op:02X}"
+          assert f"ver {version} ".encode("ascii") in ext, "EXT.ROM banner missing version string"
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          m = pattern.search(changelog)
+          notes = m.group(0).strip() if m else f"Release {tag}"
+          notes += "\n\n### Attached ROM Binaries\n- `IPL.ROM` (4,096 bytes)\n- `EXT.ROM` (6,144 bytes)\n"
+          out_dir = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
+          (out_dir / "release_notes.md").write_text(notes, encoding="utf-8")
+          print(f"Verified {tag}: IPL.ROM (4096B), EXT.ROM (6144B)")
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" roms/IPL.ROM roms/EXT.ROM --clobber
+            gh release edit "${RELEASE_TAG}" --title "${RELEASE_TAG}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${RELEASE_TAG}" roms/IPL.ROM roms/EXT.ROM \
+              --title "${RELEASE_TAG}" \
+              --notes-file "${NOTES_FILE}"
+          fi
